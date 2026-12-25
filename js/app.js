@@ -87,7 +87,7 @@
       var li = el('li');
       var b = el('button', 'wday');
       b.type = 'button';
-      if (day === state.date) b.classList.add('selected');
+      if (day === state.date) { b.classList.add('selected'); strip.style.setProperty('--day', i); }
       if (day === D.today()) b.classList.add('is-today');
       b.setAttribute('aria-label', fmtLong.format(D.parse(day)));
       b.appendChild(el('span', 'wday-name', fmtWd.format(D.parse(day))));
@@ -224,8 +224,9 @@
     var startH = +$('timeline').dataset.start;
     var target;
     if (state.date === D.today()) {
+      // The current time sits a third of the way down, so what comes next fills the rest.
       var d = new Date();
-      target = d.getHours() - 1;
+      target = d.getHours() + d.getMinutes() / 60 - wrap.clientHeight / HOUR_PX / 3;
     } else {
       var first = Dashboard.eventsFor(state.date).filter(function (e) { return e.start; })[0];
       target = first ? Math.floor(D.mins(first.start) / 60) - 1 : 8;
@@ -703,6 +704,7 @@
   if (fresh) seedSamples();
   Store.onChange(render);
   Dashboard.refresh = render;
+  Dashboard.scrollSchedule = scrollSchedule; // tabs.js: the schedule can't scroll while Today is hidden
 
   render();
   scrollSchedule();

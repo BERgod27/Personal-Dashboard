@@ -5,16 +5,17 @@
   position: fixed; z-index: 40;
   right: var(--space-4); bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + var(--space-3));
   display: inline-flex; align-items: center; gap: var(--space-2);
-  height: 36px; padding: 0 14px 0 12px;
-  background: var(--surface-2); color: var(--text-1);
-  border: 1px solid var(--border-strong); border-radius: var(--radius);
+  height: 44px; padding: 0 20px 0 16px;
+  background: var(--glass-bar); color: var(--text-1);   /* the blur is set in app.css */
+  border: 1px solid var(--glass-border); border-radius: var(--radius-pill);
   font: var(--fw-medium) var(--fs-13)/1 var(--font-sans);
-  box-shadow: var(--shadow-overlay);
+  box-shadow: var(--glass-shadow-float);
   cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+  transition: border-color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 .tutor-fab svg.ic { color: var(--text-2); }
-.tutor-fab:hover { background: var(--surface-3); border-color: var(--border-hover); }
+.tutor-fab:hover { border-color: var(--border-hover); }
+.tutor-fab:active { transform: scale(0.97); }
 .tutor-open .tutor-fab { opacity: 0; pointer-events: none; }
 
 .tutor-panel {

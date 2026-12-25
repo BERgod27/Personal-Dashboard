@@ -190,8 +190,8 @@ const STATIC = new Set(['/index.html', '/news-panel.js', '/feeds.json', '/data/n
 // The dashboard's design tokens and fonts, so the panel page looks the same when opened from this helper.
 const SHARED = new Map([
   ['/css/tokens.css', '../../css/tokens.css'],
-  ['/fonts/Geist-Variable.woff2', '../../fonts/Geist-Variable.woff2'],
-  ['/fonts/GeistMono-Variable.woff2', '../../fonts/GeistMono-Variable.woff2'],
+  ['/fonts/Inter-Variable.woff2', '../../fonts/Inter-Variable.woff2'],
+  ['/fonts/Inter-Variable-Ext.woff2', '../../fonts/Inter-Variable-Ext.woff2'],
 ]);
 
 function send(res, code, body, type = 'application/json; charset=utf-8') {

@@ -188,7 +188,13 @@ div.pdm-muted { max-width: 70ch; } /* help text keeps a readable line length on 
 
 .pdm-fill.water { background: var(--accent-text); }
 .pdm-bar.done .pdm-fill.water { background: var(--success); }
-.pdm-todaycard { gap: var(--space-3); }
+.pdm-todaycard { gap: var(--space-4); }
+/* Today: thin bars on a translucent track */
+.pdm-todaycard .pdm-track { height: 4px; border-radius: 2px; background: var(--fill-2); }
+.pdm-todaycard .pdm-fill { border-radius: 2px; }
+@container (max-width: 300px) {
+  .pdm-todaycard .pdm-grid3.tight .pdm-bar-head { flex-direction: column; gap: 0; }
+}
 .pdm-grid3.tight { gap: var(--space-3); }
 .pdm-todaycard .pdm-grid3.tight .pdm-bar-head { font-size: var(--fs-12); }
 .pdm-todaycard .pdm-grid3.tight { grid-template-columns: repeat(3, minmax(0, 1fr)); }
