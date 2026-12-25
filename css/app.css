@@ -46,12 +46,12 @@ kbd {
    browser never blurs a blur. Fills, borders and shadows come from css/tokens.css.
    -webkit-backdrop-filter is written out because older Safari ignores var() in it.
    Module screens (.view-module) are not in the list: a blurred ancestor would trap their
-   position: fixed overlays. */
-.view-today .panel, .weekstrip, .daynav, .quickadd-row, .banner, .auth-card {
+   position: fixed overlays. The modules put the same glass on their own cards and tab bars. */
+.view-today .panel, .weekstrip, .daynav, .quickadd-row, .banner, .auth-card, .skeleton-card, .module-body:has(> .module-status) {
   background: var(--glass); border: 1px solid var(--glass-border); border-radius: var(--radius);
   box-shadow: var(--glass-shadow);
 }
-.view-today .panel, .weekstrip, .daynav, .quickadd-row, .banner, .auth-card, .topbar, .tabs, .tutor-fab {
+.view-today .panel, .weekstrip, .daynav, .quickadd-row, .banner, .auth-card, .skeleton-card, .module-body:has(> .module-status), .topbar, .tabs, .tutor-fab {
   -webkit-backdrop-filter: blur(30px) saturate(160%);
   backdrop-filter: var(--glass-filter);
 }
@@ -60,7 +60,7 @@ kbd {
   .topbar, .tabs { -webkit-backdrop-filter: none; backdrop-filter: none; }   /* inside the sidebar */
 }
 @media (prefers-reduced-transparency: reduce) {
-  .view-today .panel, .weekstrip, .daynav, .quickadd-row, .banner, .auth-card, .topbar, .tabs, .tutor-fab, .rail {
+  .view-today .panel, .weekstrip, .daynav, .quickadd-row, .banner, .auth-card, .skeleton-card, .module-body:has(> .module-status), .topbar, .tabs, .tutor-fab, .rail {
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
 }
@@ -197,7 +197,6 @@ input[type="date"]::-webkit-calendar-picker-indicator, input[type="time"]::-webk
 
 .skeleton { display: block; background: var(--fill-2); border-radius: var(--radius-xs); }
 .skeleton-card {
-  background: var(--glass); border: 1px solid var(--glass-border); border-radius: var(--radius);
   padding: var(--space-4); display: grid; gap: var(--space-3);
 }
 .skeleton-card .skeleton { height: 12px; }
@@ -273,8 +272,9 @@ input[type="date"]::-webkit-calendar-picker-indicator, input[type="time"]::-webk
 @keyframes view-in { from { opacity: 0; } to { opacity: 1; } }
 
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
-.page-title { display: grid; gap: 2px; min-width: 0; }
-.page-title h1 { font-size: var(--fs-20); letter-spacing: var(--tracking-tighter); }
+.page-title { display: grid; gap: var(--space-1); min-width: 0; }
+/* the same size as the weekday on Today */
+.page-title h1 { font-size: var(--fs-28); font-weight: var(--fw-bold); line-height: 1.1; letter-spacing: var(--tracking-tighter); }
 .page-meta { font-size: var(--fs-13); color: var(--text-on-page); }
 .page-meta:empty { display: none; }
 
@@ -411,6 +411,8 @@ a.panel-meta:hover { color: var(--text-1); text-decoration: underline; }
 .event.is-now .chip.sample { border-color: rgb(23 27 6 / 0.4); }
 .event-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; align-items: center; }
 .event.compact { flex-direction: row; align-items: center; gap: var(--space-2); padding-block: 0; }
+/* 45 minutes is 36px tall: the two lines just fit, so centre them instead of padding the top */
+.event.short { padding-block: 0; justify-content: safe center; }
 .event.compact .event-meta, .event.short .event-meta { display: none; }
 .event.compact .event-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
@@ -453,7 +455,6 @@ a.panel-meta:hover { color: var(--text-1); text-decoration: underline; }
 
 /* Dashboard.placeholder(): a module that has nothing to show yet */
 .module-body:has(> .module-status) {
-  background: var(--glass); border: 1px solid var(--glass-border); border-radius: var(--radius);
   padding: var(--space-6); max-width: 640px; display: grid; gap: var(--space-3); justify-items: start;
 }
 .module-status { margin: 0; }
@@ -468,7 +469,7 @@ a.panel-meta:hover { color: var(--text-1); text-decoration: underline; }
 .planned li::marker { color: var(--text-3); }
 .planned.code {
   list-style: none; padding: var(--space-3) var(--space-4); font-family: var(--font-mono); font-size: var(--fs-12); color: var(--text-1);
-  background: var(--input-bg); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-x: auto; width: 100%;
+  background: var(--well); border-radius: var(--radius-sm); overflow-x: auto; width: 100%;
 }
 .module-error { max-width: 640px; }
 
@@ -482,18 +483,19 @@ a.panel-meta:hover { color: var(--text-1); text-decoration: underline; }
 .dialog[open] { animation: dialog-in var(--dur-slow) var(--ease-out) both; }
 .dialog::backdrop { background: var(--overlay); animation: fade var(--dur) var(--ease-out) both; }
 .dialog > form { display: block; }
-.dialog-head { display: grid; gap: var(--space-1); padding: var(--space-5) var(--space-5) 0; }
-.dialog-head h2, .dialog h2 { font-size: var(--fs-16); letter-spacing: var(--tracking-tight); }
+.dialog-head { display: grid; gap: var(--space-1); padding: var(--space-6) var(--space-6) 0; }
+.dialog-head h2, .dialog h2 { font-size: var(--fs-20); letter-spacing: var(--tracking-tighter); }
 .dialog-head p { font-size: var(--fs-13); }
-.dialog-body { display: grid; gap: var(--space-4); padding: var(--space-4) var(--space-5) var(--space-5); }
-.dialog-section { display: grid; gap: var(--space-2); }
-.dialog-section + .dialog-section { padding-top: var(--space-4); border-top: 1px solid var(--border); }
-.dialog h3 { font-size: var(--fs-13); font-weight: var(--fw-semibold); color: var(--text-1); }
+.dialog-body { display: grid; gap: var(--space-4); padding: var(--space-4) var(--space-6) var(--space-6); }
+/* the parts of Data and backup are inset tiles, 16px in from the dialog's edge */
+.dialog-body:has(> .dialog-section) { gap: var(--space-2); padding: var(--space-4); }
+.dialog-section { display: grid; gap: var(--space-3); padding: var(--space-4); background: var(--well); border-radius: var(--radius-sm); }
+.dialog h3 { font-size: var(--fs-14); font-weight: var(--fw-semibold); color: var(--text-1); }
 .dialog p { margin: 0; }
 .dialog-section > p.muted, .dialog-body > p.muted { font-size: var(--fs-13); }
 .dialog-actions {
   display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center;
-  padding: var(--space-3) var(--space-5); border-top: 1px solid var(--border);
+  padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border);
 }
 .spacer { flex: 1; }
 .row { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
@@ -553,8 +555,8 @@ a.panel-meta:hover { color: var(--text-1); text-decoration: underline; }
   /* A tall screen shows more of the day instead of leaving the bottom empty. */
   .timeline-wrap { max-height: max(min(62vh, 600px), min(100vh - 400px, 900px)); }
   .masthead-num { font-size: var(--fs-64); }
-  .masthead-label h1 { font-size: var(--fs-40); }
-  .masthead-label .page-meta { font-size: var(--fs-14); }
+  .masthead-label h1, .page-title h1 { font-size: var(--fs-40); }
+  .masthead-label .page-meta, .page-title .page-meta { font-size: var(--fs-14); }
   .masthead { gap: var(--space-5); }
 }
 
@@ -572,7 +574,7 @@ a.panel-meta:hover { color: var(--text-1); text-decoration: underline; }
 /* ---------- module screen layout ---------- */
 /* The panels style themselves from css/tokens.css (modules/*); only placement here. */
 /* The news page's topic bar sticks under the phone's app bar. */
-.view-module news-panel { --news-title-display: none; --news-sticky-top: calc(var(--topbar-h) + env(safe-area-inset-top)); }
-@media (min-width: 960px) { .view-module news-panel { --news-sticky-top: 0px; } }
+.view-module news-panel { --news-title-display: none; --news-sticky-top: calc(var(--topbar-h) + env(safe-area-inset-top) + 8px); }
+@media (min-width: 960px) { .view-module news-panel { --news-sticky-top: var(--edge); } }
 /* The topic bar is glass too: headlines scroll under it. */
 .view-module news-panel { --news-bar-bg: var(--glass-bar); --news-bar-blur: var(--glass-filter); }

@@ -809,12 +809,12 @@
       return h('datalist', { id: id }, opts);
     }
 
-    function bar(label, val, goal, unit) {
+    function bar(label, val, goal, unit, cls) {
       var pct = goal > 0 ? Math.min(100, (val / goal) * 100) : 0;
       var over = goal > 0 && val > goal * 1.05;
       return h('div', { class: 'pdm-bar' + (over ? ' over' : '') },
-        h('div', { class: 'pdm-bar-head' }, h('span', null, label), h('span', { class: 'pdm-num' }, r0(val) + ' / ' + r0(goal) + ' ' + unit)),
-        h('div', { class: 'pdm-track' }, h('div', { class: 'pdm-fill', style: 'width:' + pct + '%' })));
+        h('div', { class: 'pdm-bar-head' }, h('span', null, label), h('span', { class: 'pdm-num' }, h('b', null, r0(val)), ' / ' + r0(goal) + ' ' + unit)),
+        h('div', { class: 'pdm-track' }, h('div', { class: 'pdm-fill' + (cls ? ' ' + cls : ''), style: 'width:' + pct + '%' })));
     }
 
     function macroLine(m) {
@@ -854,7 +854,7 @@
         } }, 'Registar o plano todo') : null);
 
       var totals = h('div', { class: 'pdm-card pdm-totals' },
-        bar('Calorias', t.kcal, g.kcal, 'kcal'),
+        bar('Calorias', t.kcal, g.kcal, 'kcal', 'kcal'),
         h('div', { class: 'pdm-grid3' }, bar('Proteína', t.protein, g.protein, 'g'), bar('Hidratos', t.carbs, g.carbs, 'g'), bar('Gordura', t.fat, g.fat, 'g')),
         h('div', { class: 'pdm-muted' }, g.kcal - t.kcal >= 0 ? 'Faltam ' + r0(g.kcal - t.kcal) + ' kcal hoje' : r0(t.kcal - g.kcal) + ' kcal acima do objetivo'));
 

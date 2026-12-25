@@ -76,14 +76,15 @@
   --text-1: #f5f5f7;
   --text-2: #c4c4ca;
   --text-3: #a8a8ae;
-  --text-on-page: #dedee2;  /* small text that sits straight on the backdrop */
+  --text-on-page: #dedee2;  /* small text that sits straight on the backdrop, and its status colours */
+  --warning-on-page: #f3dca6;
+  --danger-on-page: #ffc4be;
   --icon-muted: #9a9aa0;    /* icons and dots only, not text */
 
   /* ---------- accent: what is current, and primary actions ---------- */
   --accent: #cdf24b;
   --accent-hover: #d9f86a;
   --accent-fg: #171b06;   /* text on the accent, 14:1 */
-  --accent-soft: rgb(205 242 75 / 0.18);
   --accent-text: #e5e5ea;   /* emphasis on dark surfaces; neutral, so the accent stays rare */
   --focus: #e5e5ea;         /* focus ring */
   --focus-soft: rgb(255 255 255 / 0.16);
@@ -91,15 +92,7 @@
   /* ---------- names the modules read; flat, no gradients ---------- */
   --card-bg: var(--glass);
   --dialog-bg: var(--surface-1);
-  --gold: var(--accent);
-  --grad-gold: linear-gradient(var(--accent), var(--accent));
-  --grad-accent: linear-gradient(var(--accent), var(--accent));
-  --grad-accent-hover: linear-gradient(var(--accent-hover), var(--accent-hover));
   --grad-bright: linear-gradient(#c9c9ce, #c9c9ce);
-  --grad-bar: linear-gradient(#aeaeb2, #aeaeb2);
-  --grad-figure: linear-gradient(var(--text-1), var(--text-1));
-  --grad-selected: linear-gradient(var(--fill-2), var(--fill-2));
-  --glow-accent: none;
 
   /* ---------- status: muted, used for text, icons and thin borders ---------- */
   --success: #6cb88f;
@@ -212,6 +205,8 @@
   --backdrop: none;
   --well: rgb(0 0 0 / 0.045);
   --text-on-page: #4b4b50;
+  --warning-on-page: var(--warning);
+  --danger-on-page: var(--danger);
   --grad-page: linear-gradient(160deg, #fafafb 0%, #e6e6ea 55%, #f0f0f2 100%);
   --border-subtle: rgb(0 0 0 / 0.05);
   --border: rgb(0 0 0 / 0.08);
@@ -224,12 +219,10 @@
   --accent: #a34f00;
   --accent-hover: #8c4400;
   --accent-fg: #ffffff;
-  --accent-soft: rgb(163 79 0 / 0.12);
   --accent-text: #2c2c2e;
   --focus: #3a3a3c;
   --focus-soft: rgb(0 0 0 / 0.14);
   --grad-bright: linear-gradient(#48484b, #48484b);
-  --grad-bar: linear-gradient(#8e8e93, #8e8e93);
   --success: #1f7a4d;
   --success-soft: rgb(31 122 77 / 0.12);
   --warning: #7d5a0c;

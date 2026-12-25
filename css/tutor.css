@@ -33,7 +33,7 @@
   border-bottom: 1px solid var(--border);
 }
 .tt-title { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.tt-title h2 { font-size: var(--fs-14); }
+.tt-title h2 { font-size: var(--fs-16); letter-spacing: var(--tracking-tight); }
 .tt-title p { font-size: var(--fs-12); color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .tt-list {
@@ -46,23 +46,23 @@
 .tt-empty-title { font-size: var(--fs-14); font-weight: var(--fw-medium); }
 .tt-empty-text { font-size: var(--fs-13); color: var(--text-2); }
 .tt-suggest-label { margin-top: var(--space-4); font-size: var(--fs-12); color: var(--text-3); }
-.tt-suggest { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.tt-suggest { list-style: none; margin: 0; padding: 0; background: var(--well); border-radius: var(--radius-sm); overflow: hidden; }
 .tt-suggest li + li { border-top: 1px solid var(--border); }
 .tt-suggestion {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%;
-  min-height: 40px; padding: var(--space-2) var(--space-3);
+  min-height: 44px; padding: var(--space-2) var(--space-3);
   border: 0; background: transparent; color: var(--text-1); text-align: left; cursor: pointer;
   font-size: var(--fs-13);
   transition: background-color var(--dur-fast) var(--ease-out);
 }
 .tt-suggestion svg.ic { color: var(--text-3); }
-.tt-suggestion:hover { background: var(--surface-2); }
+.tt-suggestion:hover { background: var(--fill-1); }
 .tt-suggestion:focus-visible { outline-offset: -2px; }
 
 .tt-msg { font-size: var(--fs-14); line-height: var(--lh-body); overflow-wrap: anywhere; }
 .tt-msg.is-user {
   align-self: flex-end; max-width: 85%; padding: var(--space-2) var(--space-3); white-space: pre-wrap;
-  background: var(--surface-3); border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface-3); border-radius: var(--radius); border-bottom-right-radius: var(--radius-xs);
 }
 .tt-msg.is-bot { align-self: stretch; color: var(--text-1); }
 .tt-msg p { margin: 0 0 var(--space-2); }
