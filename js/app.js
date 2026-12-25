@@ -73,6 +73,7 @@
     var dateObj = D.parse(state.date);
     // Daybook masthead: the day-of-month is the hero numeral; the weekday is the heading,
     // and month + ISO week sit under it. The full date stays on the heading for screen readers.
+    $('go-today').classList.toggle('is-on', state.date === D.today());
     $('day-num').textContent = String(dateObj.getDate());
     var title = $('day-title');
     title.textContent = fmtWeekday.format(dateObj);
@@ -172,6 +173,8 @@
       card.style.height = Math.max((p.e - p.s) / 60 * HOUR_PX - 3, 22) + 'px';
       card.style.left = 'calc(var(--gutter) + (100% - var(--gutter)) * ' + (p.lane / p.lanes) + ')';
       card.style.width = 'calc((100% - var(--gutter)) / ' + p.lanes + ' - 4px)';
+      card.dataset.from = p.s;
+      card.dataset.to = p.e;
       if (p.e - p.s < 45) card.classList.add('compact');
       else if (p.e - p.s < 80) card.classList.add('short');
       tl.appendChild(card);
@@ -212,6 +215,9 @@
     var d = new Date();
     var m = d.getHours() * 60 + d.getMinutes();
     var startH = +tl.dataset.start;
+    tl.querySelectorAll('.event').forEach(function (c) {
+      c.classList.toggle('is-now', m >= +c.dataset.from && m < +c.dataset.to);
+    });
     if (m < startH * 60) return;
     var line = el('div', 'now');
     line.style.top = (m / 60 - startH) * HOUR_PX + 'px';

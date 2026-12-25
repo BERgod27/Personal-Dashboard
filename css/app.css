@@ -6,8 +6,8 @@
 /* ---------- base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; background: var(--bg); }
-/* The soft grey backdrop: fixed to the screen, so it stays put while pages scroll under the glass. */
-body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--grad-page); pointer-events: none; }
+/* The backdrop is fixed to the screen, so it stays put while the glass scrolls over it. */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: var(--backdrop), var(--grad-page); pointer-events: none; }
 body {
   margin: 0;
   background: transparent;
@@ -47,11 +47,11 @@ kbd {
    -webkit-backdrop-filter is written out because older Safari ignores var() in it.
    Module screens (.view-module) are not in the list: a blurred ancestor would trap their
    position: fixed overlays. */
-.view-today .panel, .weekstrip, .quickadd-row, .banner, .auth-card {
+.view-today .panel, .weekstrip, .daynav, .quickadd-row, .banner, .auth-card {
   background: var(--glass); border: 1px solid var(--glass-border); border-radius: var(--radius);
   box-shadow: var(--glass-shadow);
 }
-.view-today .panel, .weekstrip, .quickadd-row, .banner, .auth-card, .topbar, .tabs, .tutor-fab {
+.view-today .panel, .weekstrip, .daynav, .quickadd-row, .banner, .auth-card, .topbar, .tabs, .tutor-fab {
   -webkit-backdrop-filter: blur(30px) saturate(160%);
   backdrop-filter: var(--glass-filter);
 }
@@ -60,7 +60,7 @@ kbd {
   .topbar, .tabs { -webkit-backdrop-filter: none; backdrop-filter: none; }   /* inside the sidebar */
 }
 @media (prefers-reduced-transparency: reduce) {
-  .view-today .panel, .weekstrip, .quickadd-row, .banner, .auth-card, .topbar, .tabs, .tutor-fab, .rail {
+  .view-today .panel, .weekstrip, .daynav, .quickadd-row, .banner, .auth-card, .topbar, .tabs, .tutor-fab, .rail {
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
 }
@@ -154,19 +154,12 @@ input[type="date"]::-webkit-calendar-picker-indicator, input[type="time"]::-webk
 .btn.danger:hover { background: var(--danger-soft); border-color: var(--danger-border); }
 .btn.danger.solid { background: var(--danger-fill); border-color: var(--danger-fill); color: #fff; }
 .btn.danger.solid:hover { background: var(--danger-fill-hover); border-color: var(--danger-fill-hover); }
-.btn-group {
-  display: inline-flex; align-items: stretch; flex: none;
-  background: var(--fill-1); border: 1px solid var(--glass-border); border-radius: var(--radius-pill); overflow: hidden;
-}
-.btn-group > .btn { border: 0; border-radius: 0; background: transparent; height: calc(var(--control-h) - 2px); color: var(--text-2); }
-.btn-group > .btn.icon { width: calc(var(--control-h) - 2px); }
-.btn-group > .btn + .btn { border-left: 1px solid var(--border); }
-/* the end buttons follow the pill, so their inset focus ring isn't cut off at the corners */
-.btn-group > .btn:first-child { border-radius: var(--radius-pill) 0 0 var(--radius-pill); }
-.btn-group > .btn:last-child { border-radius: 0 var(--radius-pill) var(--radius-pill) 0; }
-.btn-group > .btn:hover { background: var(--fill-2); color: var(--text-1); }
-.btn-group > .btn:active { transform: none; background: var(--fill-3); }
-.btn-group > .btn:focus-visible { outline-offset: -2px; }
+.btn-group { display: inline-flex; align-items: center; gap: 2px; flex: none; padding: 4px; }
+.btn-group > .btn { height: 36px; border-color: transparent; background: transparent; color: var(--text-1); }
+.btn-group > .btn.icon { width: 36px; }
+.btn-group > .btn svg.ic { color: var(--text-1); }
+.btn-group > .btn:hover { background: var(--fill-1); }
+.btn-group > .btn.is-on { background: var(--fill-3); }
 
 /* ---------- small pieces ---------- */
 .chip { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-12); color: var(--text-3); white-space: nowrap; }
@@ -282,7 +275,7 @@ input[type="date"]::-webkit-calendar-picker-indicator, input[type="time"]::-webk
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 .page-title { display: grid; gap: 2px; min-width: 0; }
 .page-title h1 { font-size: var(--fs-20); letter-spacing: var(--tracking-tighter); }
-.page-meta { font-size: var(--fs-13); color: var(--text-3); }
+.page-meta { font-size: var(--fs-13); color: var(--text-on-page); }
 .page-meta:empty { display: none; }
 
 /* ---------- Today: the day header ---------- */
@@ -291,17 +284,17 @@ input[type="date"]::-webkit-calendar-picker-indicator, input[type="time"]::-webk
 .dayhead { align-items: center; padding: var(--space-2) 0; }
 .masthead { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
 .masthead-num {
-  flex: none; font-size: var(--fs-48); font-weight: var(--fw-semibold); line-height: 1;
+  flex: none; font-size: var(--fs-48); font-weight: var(--fw-bold); line-height: 1;
   letter-spacing: var(--tracking-display); color: var(--text-1); font-variant-numeric: tabular-nums;
 }
 .masthead-label { display: grid; gap: 2px; min-width: 0; }
-.masthead-label h1 { font-size: var(--fs-20); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tighter); }
-.masthead-label .page-meta { font-size: var(--fs-13); color: var(--text-2); font-variant-numeric: tabular-nums; }
-.daynav { align-self: center; }
+.masthead-label h1 { font-size: var(--fs-28); font-weight: var(--fw-bold); line-height: 1.1; letter-spacing: var(--tracking-tighter); }
+.masthead-label .page-meta { font-size: var(--fs-13); font-weight: var(--fw-medium); color: var(--text-on-page); font-variant-numeric: tabular-nums; }
+.daynav { align-self: center; border-radius: var(--radius-pill); }
 
 /* ---------- Today: week strip, quick add ---------- */
 /* A segmented control. The highlight is one element (::before) that slides to the chosen day;
-   app.js sets --day (0 to 6). It is 4px in from the strip's edge, so 20px round to the strip's 24px. */
+   app.js sets --day (0 to 6). It is 4px in from the strip's edge, so 16px round to the strip's 20px. */
 .weekstrip {
   --pad: 4px; --gap: 4px;
   position: relative; list-style: none; margin: 0; padding: var(--pad);
@@ -330,13 +323,14 @@ input[type="date"]::-webkit-calendar-picker-indicator, input[type="time"]::-webk
 
 /* One glass bar holds the field and the button; the field itself has no box, so the bar shows focus. */
 .quickadd { display: grid; gap: var(--space-2); }
-.quickadd-row { display: flex; align-items: center; gap: var(--space-2); padding: 7px; transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
+.quickadd .field-head label, .quickadd .field-hint { color: var(--text-on-page); }
+.quickadd-row { display: flex; align-items: center; gap: var(--space-2); padding: 7px; border-radius: var(--radius-pill); transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
 .quickadd-row:hover { border-color: var(--border-hover); }
 .quickadd-row:focus-within { border-color: var(--focus); box-shadow: 0 0 0 4px var(--focus-soft), var(--glass-shadow); }
 .quickadd-row .input, .quickadd-row .input:focus { background: none; border: 0; box-shadow: none; }
 .quickadd-row .input { padding-left: 36px; text-overflow: ellipsis; }
 .quickadd-row .btn { flex: none; }
-.quickadd-preview { font-size: var(--fs-13); color: var(--text-2); }
+.quickadd-preview { font-size: var(--fs-13); color: var(--text-on-page); }
 .quickadd-preview:empty { display: none; }
 
 /* ---------- panels ---------- */
@@ -349,13 +343,11 @@ input[type="date"]::-webkit-calendar-picker-indicator, input[type="time"]::-webk
   display: flex; flex-wrap: wrap; align-content: center; align-items: baseline; justify-content: space-between; gap: 0 var(--space-2);
   min-height: 56px; padding: 0 var(--space-4);
 }
-.panel-head h2 { font-size: var(--fs-16); letter-spacing: var(--tracking-tight); }
+.panel-head h2 { font-size: var(--fs-18); letter-spacing: var(--tracking-tight); }
 .panel-meta { font-size: var(--fs-13); color: var(--text-2); font-variant-numeric: tabular-nums; }
 a.panel-meta { text-decoration: none; border-radius: var(--radius-xs); transition: color var(--dur-fast) var(--ease-out); }
 a.panel-meta:hover { color: var(--text-1); text-decoration: underline; }
 .panel-body { padding: 0 var(--space-4) var(--space-4); }
-
-#nutrition-panel { container-type: inline-size; }   /* modules/meals/meals.css adapts the card to it */
 
 /* ---------- schedule ---------- */
 .allday { display: grid; gap: var(--space-1); margin-bottom: var(--space-2); }
@@ -388,11 +380,12 @@ a.panel-meta:hover { color: var(--text-1); text-decoration: underline; }
 .timeline-empty { position: absolute; left: var(--gutter); right: var(--space-2); color: var(--text-3); font-size: var(--fs-13); pointer-events: none; }
 
 .event {
+  --event-meta: #dcdce0;
   position: relative;
   display: flex; flex-direction: column; align-items: flex-start; gap: 0; text-align: left;
   width: 100%; padding: 6px 8px 6px 18px; overflow: hidden; cursor: pointer;
   background: var(--event); color: var(--text-1);
-  border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+  border: 0; border-radius: var(--radius-sm);
   transition: background-color var(--dur-fast) var(--ease-out);
 }
 /* the area colour: a slim bar inside the card's left edge */
@@ -401,7 +394,7 @@ a.panel-meta:hover { color: var(--text-1); text-decoration: underline; }
 .event:hover { background: var(--event-hover); }
 .event:disabled { cursor: default; }
 .event:disabled:hover { background: var(--event); }
-.event-time { font-size: var(--fs-12); color: var(--text-2); font-variant-numeric: tabular-nums; line-height: 1.4; }
+.event-time { font-size: var(--fs-12); color: var(--event-meta); font-variant-numeric: tabular-nums; line-height: 1.4; }
 .event-title { font-weight: var(--fw-medium); font-size: var(--fs-13); line-height: 1.35; overflow-wrap: break-word; max-width: 100%; }
 /* Narrow lanes (overlapping events on a phone): start time only, no tags. */
 .event.positioned { container-type: inline-size; }
@@ -410,43 +403,49 @@ a.panel-meta:hover { color: var(--text-1); text-decoration: underline; }
   .event.positioned .event-meta { display: none; }
   .event.positioned .event-title { font-size: var(--fs-12); }
 }
+.event .tag, .event .chip.sample { color: var(--event-meta); }
+/* the event going on right now is the one lime block */
+.event.is-now { z-index: 2; --event-meta: var(--accent-fg); background: var(--accent); color: var(--accent-fg); }
+.event.is-now:hover { background: var(--accent-hover); }
+.event.is-now::before { background: var(--accent-fg); }
+.event.is-now .chip.sample { border-color: rgb(23 27 6 / 0.4); }
 .event-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; align-items: center; }
 .event.compact { flex-direction: row; align-items: center; gap: var(--space-2); padding-block: 0; }
 .event.compact .event-meta, .event.short .event-meta { display: none; }
 .event.compact .event-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
-.now { position: absolute; left: calc(var(--gutter) - 4px); right: 0; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; z-index: 2; }
-.now::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+/* The line runs behind the event going on now, so it never strikes through its text; the dot and
+   the time stay on top. */
+.now { position: absolute; left: calc(var(--gutter) - 4px); right: 0; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--accent); pointer-events: none; }
+.now::before { content: ""; position: absolute; z-index: 3; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .now-label {
-  position: absolute; right: 0; top: -9px; padding: 0 8px; border-radius: 10px;
+  position: absolute; z-index: 3; right: 0; top: -9px; padding: 0 8px; border-radius: 10px;
   background: var(--accent); color: var(--accent-fg);
   font-size: var(--fs-12); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; line-height: 20px;
 }
+.timeline:has(.event.is-now) .now { right: 8px; }
+.timeline:has(.event.is-now) .now-label { right: 4px; background: var(--accent-fg); color: var(--accent); }
 
 /* ---------- tasks ---------- */
 .group-label { font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-2); margin: var(--space-4) 0 var(--space-1); }
 .group-label:first-child { margin-top: 0; }
 .group-label.overdue { color: var(--danger); }
-.tasklist { list-style: none; margin: 0 calc(var(--space-2) * -1); padding: 0; display: grid; container-type: inline-size; }
+.tasklist { list-style: none; margin: 0; padding: 0; display: grid; }
+/* title on top, date and area under it, a hairline between rows */
 .task {
-  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center;
-  min-height: 40px; padding: var(--space-2); border-radius: var(--radius-sm);
-  transition: background-color var(--dur-fast) var(--ease-out);
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px var(--space-3); align-items: center;
+  padding: var(--space-2) 0;
 }
-.task:hover { background: var(--fill-1); }
-.task-title { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; overflow-wrap: anywhere; font-size: var(--fs-14); color: var(--text-1); border-radius: var(--radius-xs); }
+.task + .task { border-top: 1px solid var(--border); }
+.task-title { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; overflow-wrap: anywhere; font-size: var(--fs-14); font-weight: var(--fw-medium); color: var(--text-1); border-radius: var(--radius-xs); }
+.task-title:not(:disabled):hover { text-decoration: underline; text-decoration-color: var(--text-3); text-underline-offset: 3px; }
 .task-title:disabled { cursor: default; }
 .task.done .task-title { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--text-3); }
-.task-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-/* A narrow tasks panel: the date, tag and area go on a second line under the title. */
-@container (max-width: 380px) {
-  .task { grid-template-columns: auto minmax(0, 1fr); row-gap: 2px; }
-  .task-meta { grid-column: 2; justify-content: flex-start; }
-}
+.task-meta { grid-column: 2; display: flex; gap: 2px 10px; align-items: center; flex-wrap: wrap; }
 .due { font-size: var(--fs-12); color: var(--danger); }
 
 #day-note { min-height: 96px; }
-.foot { font-size: var(--fs-12); color: var(--text-2); padding-top: var(--space-8); }
+.foot { font-size: var(--fs-12); color: var(--text-on-page); padding-top: var(--space-8); }
 
 /* ---------- module screens ---------- */
 /* Each module gets its own screen: content sits on the page, no card around it. */
@@ -513,16 +512,16 @@ a.panel-meta:hover { color: var(--text-1); text-decoration: underline; }
 
 /* ---------- desktop: sidebar ---------- */
 @media (min-width: 960px) {
-  /* a floating glass panel; rows are 12px in from its 24px corner, so they are 12px round */
+  /* a floating glass panel; rows are 8px in from its 20px corner, so they are 12px round */
   .rail {
     display: flex; flex-direction: column;
     position: fixed; inset: var(--edge) auto var(--edge) var(--edge); width: calc(var(--sidebar-w) - 2 * var(--edge)); z-index: 30;
-    padding: var(--space-3);
+    padding: var(--space-2);
     background: var(--glass); border: 1px solid var(--glass-border); border-radius: var(--radius);
     box-shadow: var(--glass-shadow);
   }
   .topbar { display: contents; }
-  .brand { order: 0; margin: 0; padding: var(--space-1) var(--space-1) var(--space-6); }
+  .brand { order: 0; margin: 0; padding: var(--space-2) var(--space-2) var(--space-6); }
   .tabs {
     order: 1; position: static; display: flex; flex-direction: column; gap: 4px; height: auto;
     max-width: none; margin: 0; padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none;
@@ -547,15 +546,14 @@ a.panel-meta:hover { color: var(--text-1); text-decoration: underline; }
 
   .app { margin: 0 0 0 var(--sidebar-w); max-width: none; width: auto; padding: var(--edge) var(--space-8) var(--space-12) var(--space-4); }
   .app > * { max-width: var(--content-max); margin-inline: auto; }
-  .view { gap: var(--space-6); }
+  .view { gap: var(--space-5); }
   .view-module { padding-top: var(--space-4); }
-  .today, .side { gap: var(--space-6); }
-  .panel-head { min-height: 64px; padding: 0 var(--space-6); }
-  .panel-body { padding: 0 var(--space-6) var(--space-6); }
+  .panel-head { min-height: 64px; padding: 0 var(--space-5); }
+  .panel-body { padding: 0 var(--space-5) var(--space-5); }
   /* A tall screen shows more of the day instead of leaving the bottom empty. */
   .timeline-wrap { max-height: max(min(62vh, 600px), min(100vh - 400px, 900px)); }
   .masthead-num { font-size: var(--fs-64); }
-  .masthead-label h1 { font-size: var(--fs-28); }
+  .masthead-label h1 { font-size: var(--fs-40); }
   .masthead-label .page-meta { font-size: var(--fs-14); }
   .masthead { gap: var(--space-5); }
 }
@@ -564,7 +562,7 @@ a.panel-meta:hover { color: var(--text-1); text-decoration: underline; }
 @media (min-width: 1800px) {
   .today { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr); }
   .side { display: contents; }
-  .side-col { display: grid; gap: var(--space-6); align-content: start; min-width: 0; }
+  .side-col { display: grid; gap: var(--space-4); align-content: start; min-width: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -576,8 +574,5 @@ a.panel-meta:hover { color: var(--text-1); text-decoration: underline; }
 /* The news page's topic bar sticks under the phone's app bar. */
 .view-module news-panel { --news-title-display: none; --news-sticky-top: calc(var(--topbar-h) + env(safe-area-inset-top)); }
 @media (min-width: 960px) { .view-module news-panel { --news-sticky-top: 0px; } }
-/* The topic bar paints the page backdrop, pinned to the screen, so it lines up with
-   the page behind it. iOS ignores background-attachment: fixed and would squeeze the whole
-   backdrop into the bar, so there the bar stays the plain page colour. */
-.view-module news-panel { --news-bar-bg: var(--grad-page), var(--bg); }
-@supports (-webkit-touch-callout: none) { .view-module news-panel { --news-bar-bg: var(--bg); } }
+/* The topic bar is glass too: headlines scroll under it. */
+.view-module news-panel { --news-bar-bg: var(--glass-bar); --news-bar-blur: var(--glass-filter); }

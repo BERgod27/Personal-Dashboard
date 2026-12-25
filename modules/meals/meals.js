@@ -1445,19 +1445,19 @@
     function mini(label, val, goal) {
       var pct = goal > 0 ? Math.min(100, val / goal * 100) : 0;
       return h('div', { class: 'pdm-bar' + (goal > 0 && val > goal * 1.05 ? ' over' : '') },
-        h('div', { class: 'pdm-bar-head' }, h('span', null, label), h('span', null, r0(val) + '/' + r0(goal))),
+        h('div', { class: 'pdm-bar-head' }, h('span', null, label), h('span', null, h('b', null, r0(val)), '/' + r0(goal))),
         h('div', { class: 'pdm-track' }, h('div', { class: 'pdm-fill', style: 'width:' + pct + '%' })));
     }
     el.classList.add('pdm', 'pdm-todaycard');
     el.textContent = '';
     append(el, [
       h('div', { class: 'pdm-bar' + (t.kcal > g.kcal * 1.05 ? ' over' : '') },
-        h('div', { class: 'pdm-bar-head' }, h('span', null, 'Calorias'), h('span', null, r0(t.kcal) + ' / ' + r0(g.kcal) + ' kcal')),
-        h('div', { class: 'pdm-track' }, h('div', { class: 'pdm-fill', style: 'width:' + (g.kcal > 0 ? Math.min(100, t.kcal / g.kcal * 100) : 0) + '%' }))),
+        h('div', { class: 'pdm-bar-head' }, h('span', null, 'Calorias'), h('span', null, h('b', null, r0(t.kcal)), ' / ' + r0(g.kcal) + ' kcal')),
+        h('div', { class: 'pdm-track' }, h('div', { class: 'pdm-fill kcal', style: 'width:' + (g.kcal > 0 ? Math.min(100, t.kcal / g.kcal * 100) : 0) + '%' }))),
       h('div', { class: 'pdm-grid3 tight' }, mini('Proteína', t.protein, g.protein), mini('Hidratos', t.carbs, g.carbs), mini('Gordura', t.fat, g.fat)),
       h('div', { class: 'pdm-row' },
         h('div', { class: 'grow' }, h('div', { class: 'pdm-bar' + (water >= num(g.water, 2000) ? ' done' : '') },
-          h('div', { class: 'pdm-bar-head' }, h('span', null, 'Água'), h('span', null, r0(water) + ' / ' + r0(num(g.water, 2000)) + ' ml')),
+          h('div', { class: 'pdm-bar-head' }, h('span', null, 'Água'), h('span', null, h('b', null, r0(water)), ' / ' + r0(num(g.water, 2000)) + ' ml')),
           h('div', { class: 'pdm-track' }, h('div', { class: 'pdm-fill water', style: 'width:' + Math.min(100, water / (num(g.water, 2000) || 1) * 100) + '%' })))),
         h('button', { class: 'pdm-btn small', 'aria-label': 'Beber um copo (' + glass + ' ml)', onclick: function () {
           window.PDModules.meals.addWater(glass, date);

@@ -97,7 +97,7 @@ ol, ul { list-style:none; padding:0; }
 /* ---------- topic bar ---------- */
 .bar { position:sticky; top:var(--news-sticky-top, 0px); z-index:5; display:flex; align-items:center; gap:var(--space-2);
   margin-bottom:var(--space-3); border-bottom:1px solid var(--border);
-  background:var(--news-bar-bg, var(--bg)); background-attachment:fixed; }
+  background:var(--news-bar-bg, var(--bg)); backdrop-filter:var(--news-bar-blur, none); }
 h2 { display:var(--news-title-display, block); flex:none; padding-right:var(--space-2); font-size:var(--fs-16); font-weight:var(--fw-semibold); letter-spacing:var(--tracking-tight); }
 .chips { flex:1; min-width:0; display:flex; overflow-x:auto; scrollbar-width:none; overscroll-behavior-x:contain;
   -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image:linear-gradient(to right, #000 calc(100% - 24px), transparent); }

@@ -3,12 +3,13 @@
    (modules/uni, modules/workouts, modules/meals, modules/news) read these names directly.
    Change a value here and it changes everywhere.
 
-   "Graphite glass" theme: neutral greys only, frosted panels over a soft grey backdrop.
+   "Smoked glass" theme: dark translucent panels over an out-of-focus photo-like backdrop.
+   - Backdrop: --backdrop (img/backdrop.webp, 10 KB, already blurred), fixed behind everything.
    - Glass: --glass fill, --glass-filter blur, --glass-border, --glass-shadow. The blur goes on
-     the outermost surface only (list in app.css); anything inside a panel uses the --fill-*
-     steps, which are plain translucent white.
-   - One accent (--accent, a clock orange), kept for three things: today, the current-time line
-     and primary actions. Progress, tabs, selection and focus are greys and white.
+     the outermost surface only (list in app.css). Inside a panel, --well is a darker inset tile
+     and --fill-* are lighter translucent steps.
+   - One accent (--accent, lime), kept for what is current: today, the time line, the event in
+     progress, the day's calories, and primary actions. Everything else is white and grey.
    - Without blur support, or with "reduce transparency" on, the same tokens turn solid (see the
      end of this file).
    Text greys were checked for WCAG AA (4.5:1) on the lightest glass they sit on. */
@@ -35,35 +36,35 @@
   color-scheme: dark;
 
   /* ---------- greys: page, then four solid steps ---------- */
-  --bg: #111113;
-  --surface-1: #1c1c1e;     /* dialogs, menus, sticky table heads */
-  --surface-2: #2c2c2e;     /* popovers, inner wells, schedule events */
-  --surface-3: #38383b;     /* hover on surface-2, selected rows */
-  --surface-4: #48484b;     /* hover on surface-3, skeletons, scrollbars */
-  --event: #353538;         /* schedule events: solid, so the hour lines don't run through the text */
-  --event-hover: #404044;
-  --input-bg: rgb(0 0 0 / 0.22);   /* inputs are a shallow well in the surface they sit on */
+  --bg: #1f1c19;
+  --surface-1: #1b1c20;     /* dialogs, menus, sticky table heads */
+  --surface-2: #2a2b30;   /* popovers, inner wells */
+  --surface-3: #36373d;     /* hover on surface-2, selected rows */
+  --surface-4: #47484f;     /* hover on surface-3, skeletons, scrollbars */
+  --event: rgb(88 85 82 / 0.82);            /* schedule blocks; dense enough to hide the hour lines */
+  --event-hover: rgb(100 97 94 / 0.86);
+  --input-bg: rgb(8 9 12 / 0.36);   /* inputs are a shallow well in the surface they sit on */
   --overlay: rgb(0 0 0 / 0.48);
+
+  --well: rgb(8 9 12 / 0.40);       /* inset tiles inside a panel */
 
   /* translucent steps for things that sit on glass */
   --fill-1: rgb(255 255 255 / 0.05);
-  --fill-2: rgb(255 255 255 / 0.09);
-  --fill-3: rgb(255 255 255 / 0.12);
+  --fill-2: rgb(255 255 255 / 0.10);
+  --fill-3: rgb(255 255 255 / 0.18);
 
   /* ---------- glass ---------- */
-  --glass: rgb(60 60 64 / 0.36);           /* cards, sidebar, week strip, quick add */
-  --glass-bar: rgb(30 30 32 / 0.84);       /* bars and buttons that content scrolls under */
+  --glass: rgb(17 19 24 / 0.62);   /* cards, sidebar, week strip, quick add */
+  --glass-bar: rgb(20 22 27 / 0.82);   /* bars and buttons that content scrolls under */
   --glass-filter: blur(30px) saturate(160%);
-  --glass-border: rgb(255 255 255 / 0.10);
-  --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 12px 32px -8px rgb(0 0 0 / 0.28);
+  --glass-border: rgb(255 255 255 / 0.07);
+  --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.10), 0 12px 32px -8px rgb(0 0 0 / 0.30);
   --glass-shadow-float: 0 2px 6px rgb(0 0 0 / 0.16), 0 16px 48px -8px rgb(0 0 0 / 0.44);
 
-  /* Behind everything, fixed to the screen: broad, soft greys, so the glass has something to
-     pick up. Large and low contrast on purpose; a small bright patch would read as a glow. */
-  --grad-page:
-    radial-gradient(110vmax 70vmax at 0% -10%, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0.05) 45%, transparent 75%),
-    radial-gradient(80vmax 56vmax at 100% 62%, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.05) 45%, transparent 76%),
-    linear-gradient(180deg, #1a1a1c 0%, #111113 100%);
+  /* Behind everything, fixed to the screen and stretched to fit it (it is a blur, so nothing in
+     it can look distorted). --grad-page shows until it loads. */
+  --backdrop: url("../img/backdrop.webp") center / 100% 100% no-repeat;
+  --grad-page: linear-gradient(180deg, #2b2723 0%, #1d1a17 100%);
 
   /* ---------- borders ---------- */
   --border-subtle: rgb(255 255 255 / 0.05);
@@ -73,15 +74,16 @@
 
   /* ---------- text ---------- */
   --text-1: #f5f5f7;
-  --text-2: #bcbcc2;
-  --text-3: #a3a3a9;
-  --icon-muted: #8e8e93;    /* icons and dots only, not text */
+  --text-2: #c4c4ca;
+  --text-3: #a8a8ae;
+  --text-on-page: #dedee2;  /* small text that sits straight on the backdrop */
+  --icon-muted: #9a9aa0;    /* icons and dots only, not text */
 
-  /* ---------- accent: today, the current time, primary actions ---------- */
-  --accent: #f7a653;
-  --accent-hover: #ffb76d;
-  --accent-fg: #1c1206;     /* text on the accent, 8.7:1 */
-  --accent-soft: rgb(247 166 83 / 0.18);
+  /* ---------- accent: what is current, and primary actions ---------- */
+  --accent: #cdf24b;
+  --accent-hover: #d9f86a;
+  --accent-fg: #171b06;   /* text on the accent, 14:1 */
+  --accent-soft: rgb(205 242 75 / 0.18);
   --accent-text: #e5e5ea;   /* emphasis on dark surfaces; neutral, so the accent stays rare */
   --focus: #e5e5ea;         /* focus ring */
   --focus-soft: rgb(255 255 255 / 0.16);
@@ -93,7 +95,7 @@
   --grad-gold: linear-gradient(var(--accent), var(--accent));
   --grad-accent: linear-gradient(var(--accent), var(--accent));
   --grad-accent-hover: linear-gradient(var(--accent-hover), var(--accent-hover));
-  --grad-bright: linear-gradient(#d1d1d6, #d1d1d6);
+  --grad-bright: linear-gradient(#c9c9ce, #c9c9ce);
   --grad-bar: linear-gradient(#aeaeb2, #aeaeb2);
   --grad-figure: linear-gradient(var(--text-1), var(--text-1));
   --grad-selected: linear-gradient(var(--fill-2), var(--fill-2));
@@ -114,7 +116,7 @@
   /* ---------- areas (Today) and courses (Uni): dots and thin bars only ---------- */
   --area-uni: #8f9bc9;
   --area-workout: #7fb497;
-  --area-meal: #c9bd8a;
+  --area-meal: #d9b58a;
   --area-personal: #b79ac4;
   --course-0: #7f95bd;
   --course-1: #74a28a;
@@ -131,14 +133,17 @@
   --fs-12: 0.75rem;
   --fs-13: 0.8125rem;
   --fs-14: 0.875rem;        /* body */
-  --fs-16: 1rem;            /* card titles */
+  --fs-16: 1rem;
+  --fs-18: 1.125rem;        /* card titles */
   --fs-20: 1.25rem;
-  --fs-28: 1.75rem;         /* page title */
+  --fs-28: 1.75rem;         /* weekday, phone */
+  --fs-40: 2.5rem;          /* weekday, desktop */
   --fs-48: 3rem;            /* day number, phone */
   --fs-64: 4rem;            /* day number, desktop */
   --fw-regular: 400;
   --fw-medium: 500;
   --fw-semibold: 600;
+  --fw-bold: 700;           /* the day header only */
   --lh-tight: 1.25;         /* headings and display numbers */
   --lh-body: 1.5;
   --tracking-tight: -0.01em;    /* headings 16 and up */
@@ -159,7 +164,7 @@
   /* ---------- shape: an inner radius is the outer radius minus the padding between them ---------- */
   --radius-xs: 6px;         /* checkboxes, keycaps, tiny tags */
   --radius-sm: 12px;        /* inputs, rows, schedule events */
-  --radius: 24px;           /* glass panels, dialogs, menus */
+  --radius: 20px;           /* glass panels, dialogs, menus */
   --radius-pill: 999px;     /* buttons and button groups */
   --control-h: 32px;
   --control-h-sm: 28px;
@@ -204,6 +209,9 @@
   --glass-border: rgb(0 0 0 / 0.07);
   --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px -8px rgb(0 0 0 / 0.10);
   --glass-shadow-float: 0 2px 6px rgb(0 0 0 / 0.06), 0 16px 48px -8px rgb(0 0 0 / 0.18);
+  --backdrop: none;
+  --well: rgb(0 0 0 / 0.045);
+  --text-on-page: #4b4b50;
   --grad-page: linear-gradient(160deg, #fafafb 0%, #e6e6ea 55%, #f0f0f2 100%);
   --border-subtle: rgb(0 0 0 / 0.05);
   --border: rgb(0 0 0 / 0.08);
@@ -243,13 +251,14 @@
 /* ---------- solid fallback: no blur support, or "reduce transparency" switched on ----------
    app.css drops the blur itself in the same two cases. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root { --glass: #242426; --glass-bar: #1c1c1e; }
+  :root { --glass: #232429; --glass-bar: #1b1c20; }
   :root[data-theme="light"] { --glass: #ffffff; --glass-bar: #ffffff; }
 }
 @media (prefers-reduced-transparency: reduce) {
   :root {
-    --glass: #242426; --glass-bar: #1c1c1e; --glass-filter: none; --glass-border: rgb(255 255 255 / 0.16);
-    --fill-1: #2c2c2e; --fill-2: #343437; --fill-3: #414145; --input-bg: #1a1a1c;
+    --backdrop: none; --grad-page: none; --bg: #131417;
+    --glass: #232429; --glass-bar: #1b1c20; --well: #18191c; --glass-filter: none; --glass-border: rgb(255 255 255 / 0.16);
+    --fill-1: #2c2d32; --fill-2: #34353b; --fill-3: #44454c; --input-bg: #18191c;
   }
   :root[data-theme="light"] {
     --glass: #ffffff; --glass-bar: #ffffff; --glass-border: rgb(0 0 0 / 0.14);
