@@ -62,7 +62,7 @@ The layout works from 375 px up, with a bottom tab bar on phones, and the app ca
 | Layer | What |
 |---|---|
 | Front end | Vanilla JavaScript (ES5-style IIFEs for the shell, ES modules and a Web Component for some panels), HTML, CSS custom properties. No framework, no bundler, no transpiler. |
-| Design | One token file (`css/tokens.css`) for colour, type, spacing, radii and motion; self-hosted Geist and Geist Mono fonts. |
+| Design | One token file (`css/tokens.css`) for colour, type, spacing, radii and motion; the system font on Apple devices, self-hosted Inter elsewhere. Frosted panels have a solid fallback. |
 | Server | Node.js 22 (`node:http`, `node:crypto`, `node:test`, built-in `node:sqlite`), a handful of runtime dependencies: `pg` and an HTML parser (`parse5`, `css-select`, `domutils`) for SIGARRA's pages. |
 | Data | `localStorage` in the browser; Postgres (e.g. Neon) or SQLite on the server. |
 | Scripts | Python 3 (standard library only) for the local uni sync and the exercise-data build. |
@@ -161,7 +161,7 @@ Step-by-step instructions and every environment variable are in [server/README.m
 ```
 index.html, login.html   page shells
 css/                     tokens.css (design tokens), app.css, online.css
-fonts/                   Geist and Geist Mono (self-hosted, OFL)
+fonts/                   Inter (self-hosted, OFL)
 js/                      store.js, core.js, app.js, tabs.js, tooltip.js
 js/modules/              adapters that plug each module into the shell
 js/online.js             hosted mode: sync
@@ -189,4 +189,4 @@ Create `js/modules/<name>.js`, add a `<script>` tag for it in `index.html` befor
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Bundled third-party pieces keep their own licenses: the Geist fonts are under the SIL Open Font License (`fonts/OFL.txt`) and the exercise data in `modules/workouts/exercises.js` and `exercise-howto.js` is MIT, with its notice at the top of those files.
+MIT, see [LICENSE](LICENSE). Bundled third-party pieces keep their own licenses: the Inter font is under the SIL Open Font License (`fonts/OFL.txt`) and the exercise data in `modules/workouts/exercises.js` and `exercise-howto.js` is MIT, with its notice at the top of those files.

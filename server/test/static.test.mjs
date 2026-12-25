@@ -11,7 +11,7 @@ const at = (...segs) => join(ROOT, ...segs);
 test('the front end is served', () => {
   assert.equal(staticPath(ROOT, '/'), at('index.html'));
   assert.equal(staticPath(ROOT, '/js/online.js'), at('js', 'online.js'));
-  assert.equal(staticPath(ROOT, '/fonts/Geist-Variable.woff2'), at('fonts', 'Geist-Variable.woff2'));
+  assert.equal(staticPath(ROOT, '/fonts/Inter-Variable.woff2'), at('fonts', 'Inter-Variable.woff2'));
   assert.equal(staticPath(ROOT, '/modules/news/data/preview.png'), at('modules', 'news', 'data', 'preview.png'));
   assert.equal(staticPath(ROOT, '/manifest.webmanifest'), at('manifest.webmanifest'));
   assert.equal(staticPath(ROOT, '/docs/screenshots/today-dark.png'), at('docs', 'screenshots', 'today-dark.png'));
