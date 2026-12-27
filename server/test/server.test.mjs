@@ -267,3 +267,11 @@ test('cron needs its key; sign-out ends the session', async () => {
   assert.equal((await call('POST', '/api/logout', {})).status, 200);
   assert.equal((await call('GET', '/api/state')).status, 401);
 });
+
+test('wrong passwords from a stranger do not lock the owner out', async () => {
+  cookie = '';
+  const login = (password, from) => call('POST', '/api/login', { username: 'bernardo', password }, { 'x-forwarded-for': from });
+  for (let i = 0; i < 10; i++) assert.equal((await login('wrong-password', '198.51.100.1')).status, 401);
+  assert.equal((await login('wrong-password', '198.51.100.1')).status, 429, 'the stranger is stopped');
+  assert.equal((await login('long-password-1', '198.51.100.2')).status, 200, 'the owner still gets in');
+});

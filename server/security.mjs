@@ -1,6 +1,7 @@
 // Password hashing, session tokens and encryption of stored secrets.
 // Built on node:crypto only.
 
+import { isIPv6 } from 'node:net';
 import { scryptSync, randomBytes, timingSafeEqual, createHash, createCipheriv, createDecipheriv, hkdfSync } from 'node:crypto';
 
 const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
@@ -53,6 +54,24 @@ export function secretBox(appSecret) {
       return Buffer.concat([d.update(Buffer.from(body, 'base64url')), d.final()]).toString('utf8');
     },
   };
+}
+
+// The address a request came from, for the limits below.
+//
+// On Render every request passes through Cloudflare, which sets CF-Connecting-IP itself, while
+// the start of X-Forwarded-For is whatever the visitor sent. Elsewhere CF-Connecting-IP could be
+// made up just as easily, so it is read on Render only.
+export function clientIp(req, env = process.env) {
+  const ip = (env.RENDER && req.headers['cf-connecting-ip'])
+    || (req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+    || req.socket?.remoteAddress || '?';
+  // One IPv6 connection owns a whole /64, so all of its addresses count as one.
+  if (!isIPv6(ip) || ip.includes('.')) return ip;
+  const [head, tail] = ip.toLowerCase().split('%')[0].split('::');
+  const a = head ? head.split(':') : [];
+  const b = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? a : [...a, ...Array(8 - a.length - b.length).fill('0'), ...b];
+  return groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':') + '::/64';
 }
 
 // Fixed-window limiter, per key (IP or username). Enough for a personal app.

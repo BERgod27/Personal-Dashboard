@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hashPassword, verifyPassword, secretBox, rateLimiter } from '../security.mjs';
+import { hashPassword, verifyPassword, secretBox, rateLimiter, clientIp } from '../security.mjs';
 
 test('password hashes verify only the right password', () => {
   const h = hashPassword('correct horse battery');
@@ -60,4 +60,22 @@ test('the rate limiter cannot be made to grow without end', async () => {
   assert.equal(long.tooMany(big + 'y'), false);
   long.clear(big);
   assert.equal(long.tooMany(big), false);
+});
+
+test('on Render a visitor cannot pass for another address', () => {
+  const req = (headers) => ({ headers, socket: { remoteAddress: '10.0.0.1' } });
+  const forged = { 'x-forwarded-for': '1.2.3.4, 203.0.113.9', 'cf-connecting-ip': '203.0.113.9' };
+  assert.equal(clientIp(req(forged), { RENDER: 'true' }), '203.0.113.9', 'the address Cloudflare saw');
+  assert.equal(clientIp(req(forged), {}), '1.2.3.4', 'elsewhere CF-Connecting-IP means nothing');
+  assert.equal(clientIp(req({}), {}), '10.0.0.1');
+});
+
+test('the addresses of one IPv6 connection count as one', () => {
+  const ip = (a) => clientIp({ headers: { 'cf-connecting-ip': a } }, { RENDER: 'true' });
+  assert.equal(ip('2001:db8:1:2::1'), '2001:db8:1:2::/64');
+  assert.equal(ip('2001:0DB8:1:2:aaaa:bbbb:cccc:dddd'), '2001:db8:1:2::/64');
+  assert.notEqual(ip('2001:db8:1:3::1'), ip('2001:db8:1:2::1'));
+  assert.equal(ip('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(ip('::1'), '0:0:0:0::/64');
+  assert.equal(ip('::ffff:203.0.113.9'), '::ffff:203.0.113.9', 'an IPv4 address written as IPv6 is kept whole');
 });
