@@ -22,7 +22,7 @@
   var tabs = Array.prototype.slice.call(document.querySelectorAll('#tabs .tab'));
   var wrap = document.getElementById('timeline-wrap');
   var current = null;
-  var scheduleScroll = 0;
+  var scheduleScroll = null; // null until Today has been shown once
 
   function fromHash() {
     var v = location.hash.replace('#', '');
@@ -45,7 +45,10 @@
     }
     document.title = view === 'today' ? BASE_TITLE : v.title + ' · ' + BASE_TITLE;
     window.scrollTo(0, 0);
-    if (view === 'today' && wrap && scheduleScroll) wrap.scrollTop = scheduleScroll;
+    if (view === 'today' && wrap) {
+      if (scheduleScroll === null) Dashboard.scrollSchedule();
+      else wrap.scrollTop = scheduleScroll;
+    }
   }
 
   function go(view) {

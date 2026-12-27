@@ -11,7 +11,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, store as makeStore } from './db.mjs';
-import { hashPassword, verifyPassword, verifyDummy, newToken, sha256, safeEqual, secretBox, rateLimiter } from './security.mjs';
+import { hashPassword, verifyPassword, verifyDummy, newToken, sha256, safeEqual, secretBox, rateLimiter, clientIp } from './security.mjs';
 import { syncMoodleIcs, manualClasses, build, forClient } from './uni.mjs';
 import { syncSigarra, isCredentialError } from './sigarra.mjs';
 import { tutorConfig, checkMessages, buildContext, streamAnswer, explainError } from './tutor.mjs';
@@ -35,6 +35,9 @@ const box = secretBox(process.env.APP_SECRET);
 const db = await openDb();
 const S = makeStore(db);
 const loginLimit = rateLimiter({ max: 10, windowMs: 15 * 60e3 });
+// Tries on one account from every address together. Looser than the limit per address, or a
+// stranger who knows the username could keep its owner out with ten wrong passwords.
+const accountLimit = rateLimiter({ max: 100, windowMs: 15 * 60e3 });
 const syncLimit = rateLimiter({ max: 20, windowMs: 60 * 60e3 });
 const pushLimit = rateLimiter({ max: 30, windowMs: 60 * 60e3 });
 const pushIpLimit = rateLimiter({ max: 60, windowMs: 60 * 60e3 });
@@ -93,10 +96,6 @@ const bearer = (req) => (req.headers.authorization || '').replace(/^Bearer\s+/i,
 
 function isHttps(req) {
   return (req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https' || process.env.FORCE_SECURE_COOKIE === '1';
-}
-
-function clientIp(req) {
-  return (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '?';
 }
 
 function cookies(req) {
@@ -316,7 +315,7 @@ async function route(req, res) {
     return send(res, 200, { user: user ? { username: user.username } : null, needsSetup: (await S.countUsers()) === 0, version: VERSION });
   }
   if (path === '/api/signup' && method === 'POST') {
-    // X-Forwarded-For can be forged, so sign-up also has one limit shared by everyone.
+    // Outside Render the address can be forged, so sign-up also has one limit shared by everyone.
     if (loginLimit.tooMany('ip:' + clientIp(req)) || loginLimit.tooMany('signup')) return fail(res, 429, 'Too many attempts. Wait a few minutes.');
     const { username = '', password = '', code = '' } = await readJson(req, 4096);
     const want = process.env.SIGNUP_CODE || '';
@@ -335,11 +334,11 @@ async function route(req, res) {
   if (path === '/api/login' && method === 'POST') {
     const { username = '', password = '' } = await readJson(req, 4096);
     const name = String(username).trim().toLowerCase();
-    if (loginLimit.tooMany('ip:' + clientIp(req)) || loginLimit.tooMany('user:' + name)) return fail(res, 429, 'Too many attempts. Wait a few minutes.');
+    if (loginLimit.tooMany('ip:' + clientIp(req)) || accountLimit.tooMany('user:' + name)) return fail(res, 429, 'Too many attempts. Wait a few minutes.');
     const u = await S.userByName(name);
     const ok = u ? verifyPassword(String(password), u.pass_hash) : verifyDummy(String(password));
     if (!ok) return fail(res, 401, 'Wrong username or password.');
-    loginLimit.clear('user:' + name);
+    accountLimit.clear('user:' + name);
     return startSession(req, res, u.id, u.username);
   }
   if (path === '/api/logout-all' && method === 'POST') {

@@ -82,7 +82,7 @@ test('opens with no connection, every late-loaded file included', opts, async ()
   for (const view of ['uni', 'workouts', 'meals', 'news', 'today']) await page.click(`.tab[data-view="${view}"]`);
   const missing = await page.evaluate(async () => {
     const out = [];
-    for (const f of ['/modules/workouts/exercise-howto.js', '/modules/uni/panel.js', '/modules/news/news-panel.js', '/fonts/GeistMono-Variable.woff2']) {
+    for (const f of ['/modules/workouts/exercise-howto.js', '/modules/uni/panel.js', '/modules/news/news-panel.js', '/modules/news/globe.js', '/modules/news/world.json', '/fonts/Inter-Variable.woff2', '/img/backdrop.webp']) {
       try { if (!(await fetch(f)).ok) out.push(f); } catch { out.push(f); }
     }
     return out;

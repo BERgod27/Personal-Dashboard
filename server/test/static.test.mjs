@@ -2,7 +2,7 @@
 // Windows too, where a file answers to more than one spelling of its name.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, sep } from 'node:path';
 import { staticPath } from '../static.mjs';
@@ -13,8 +13,9 @@ const at = (...segs) => join(ROOT, ...segs);
 test('the front end is served', () => {
   assert.equal(staticPath(ROOT, '/'), at('index.html'));
   assert.equal(staticPath(ROOT, '/js/online.js'), at('js', 'online.js'));
-  assert.equal(staticPath(ROOT, '/fonts/Geist-Variable.woff2'), at('fonts', 'Geist-Variable.woff2'));
+  assert.equal(staticPath(ROOT, '/fonts/Inter-Variable.woff2'), at('fonts', 'Inter-Variable.woff2'));
   assert.equal(staticPath(ROOT, '/modules/news/data/preview.png'), at('modules', 'news', 'data', 'preview.png'));
+  assert.equal(staticPath(ROOT, '/modules/news/world.json'), at('modules', 'news', 'world.json'));
   assert.equal(staticPath(ROOT, '/manifest.webmanifest'), at('manifest.webmanifest'));
   assert.equal(staticPath(ROOT, '/docs/screenshots/today-dark.png'), at('docs', 'screenshots', 'today-dark.png'));
 });
@@ -57,8 +58,10 @@ test('every file the service worker keeps offline exists and is served', () => {
     const full = staticPath(web, f);
     assert.ok(full && existsSync(full), f);
   }
-  // And nothing the page loads is missing from it.
-  const html = readFileSync(join(web, 'index.html'), 'utf8');
-  for (const [, ref] of html.matchAll(/<(?:script src|link rel="stylesheet" href)="([^"]+)"/g)) assert.ok(files.includes('/' + ref), ref);
+  // And none the app can load is missing from it: a file added later would only fail offline.
+  // Left out: the sign-in page's script, sample data and what the modules' own pages keep.
+  const found = ['css', 'fonts', 'img', 'js', 'modules'].flatMap((dir) => readdirSync(join(web, dir), { recursive: true }).map((f) => `/${dir}/${f.split(sep).join('/')}`))
+    .filter((f) => /\.(css|js|json|woff2|webp|svg)$/.test(f) && staticPath(web, f) && !f.includes('/sample/') && f !== '/js/login.js');
+  assert.deepEqual(found.filter((f) => !files.includes(f)), []);
   assert.equal(staticPath(web, '/sw.js'), join(web, 'sw.js'));
 });

@@ -465,7 +465,7 @@ def preview_handler(directory: Path = HERE):
     """The request handler for `serve`: this folder, minus what must stay private."""
     import http.server
     # The page links the dashboard's design tokens and fonts; serve just those from the repo root.
-    shared = {"/css/tokens.css", "/fonts/Geist-Variable.woff2", "/fonts/GeistMono-Variable.woff2"}
+    shared = {"/css/tokens.css", "/fonts/Inter-Variable.woff2", "/fonts/Inter-Variable-Ext.woff2"}
     repo = HERE.parent.parent
 
     class Handler(http.server.SimpleHTTPRequestHandler):

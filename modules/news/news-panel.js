@@ -11,7 +11,7 @@
 //
 // Attributes
 //   api       base URL of server.mjs (default: http://localhost:8787)
-//   topic     tab to open: top (Top stories) or any topic id in feeds.json (default: the last one
+//   topic     tab to open: top (Top stories), globe (the top stories on a map) or any topic id in feeds.json (default: the last one
 //             picked on this device, else top). `category` is still read as an older name for it.
 //   limit     stories shown per topic before "Show more" (default 20); in compact mode, headlines
 //   compact   present = a plain list of the top stories for a small tile
@@ -20,11 +20,13 @@
 // next to this script (written by `node server.mjs --once`).
 // Styles read the dashboard's design tokens (css/tokens.css), so a page that hosts the panel links that file.
 // CSS hooks: --news-title-display: none hides the panel's own "News" title; --news-sticky-top is
-// where the topic bar sticks (below a fixed app bar, for example).
+// where the topic bar sticks (below a fixed app bar, for example); --news-bar-bg is the topic
+// bar's background (the page colour by default), drawn with background-attachment: fixed.
 
 const SNAPSHOT_URL = new URL('./data/news.json', import.meta.url).href;
 const TOPIC_KEY = 'pd.news.topic';
 const TOP = 'top';
+const GLOBE = 'globe';
 const TOP_SHOWN = 7;   // the featured story plus six: full rows when wide screens use two columns
 const LATEST = 10;
 const PER_SECTION = 4;
@@ -93,28 +95,26 @@ a:hover { text-decoration:underline; text-decoration-color:var(--text-3); text-u
 h2, h3, h4, p, ol, ul { margin:0; }
 ol, ul { list-style:none; padding:0; }
 
-/* ---------- topic bar ---------- */
-.bar { position:sticky; top:var(--news-sticky-top, 0px); z-index:5; display:flex; align-items:center; gap:var(--space-2);
-  margin-bottom:var(--space-3); background:var(--bg); border-bottom:1px solid var(--border); }
-h2 { display:var(--news-title-display, block); flex:none; padding-right:var(--space-2); font-size:var(--fs-16); font-weight:var(--fw-semibold); letter-spacing:var(--tracking-tight); }
-.chips { flex:1; min-width:0; display:flex; overflow-x:auto; scrollbar-width:none; overscroll-behavior-x:contain;
+/* ---------- topic bar: one glass pill, the open topic is a lighter pill inside it (4px in) ---------- */
+.bar { position:sticky; top:var(--news-sticky-top, 0px); z-index:5; display:flex; align-items:center; gap:var(--space-1);
+  min-height:44px; margin-bottom:var(--space-3); padding:4px; border:1px solid var(--glass-border, var(--border)); border-radius:var(--radius-pill);
+  background:var(--news-bar-bg, var(--bg)); backdrop-filter:var(--news-bar-blur, none); box-shadow:var(--glass-shadow, none); }
+h2 { display:var(--news-title-display, block); flex:none; padding:0 var(--space-2) 0 var(--space-3); font-size:var(--fs-16); font-weight:var(--fw-semibold); letter-spacing:var(--tracking-tight); }
+.chips { flex:1; min-width:0; display:flex; gap:2px; overflow-x:auto; border-radius:var(--radius-pill); scrollbar-width:none; overscroll-behavior-x:contain;
   -webkit-mask-image:linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image:linear-gradient(to right, #000 calc(100% - 24px), transparent); }
 .chips::-webkit-scrollbar { display:none; }
-.chip { position:relative; flex:none; height:44px; padding:0 var(--space-3); border:0; background:transparent; white-space:nowrap;
-  color:var(--text-2); font-size:var(--fs-14); font-weight:var(--fw-medium); transition:color var(--dur-fast) var(--ease-out); }
-.chip:first-child { padding-left:0; }
+.chip { flex:none; height:36px; padding:0 var(--space-4); border:0; border-radius:var(--radius-pill); background:transparent; white-space:nowrap;
+  color:var(--text-2); font-size:var(--fs-13); font-weight:var(--fw-medium); transition:color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
 .chip:last-child { margin-right:var(--space-6); }
-.chip:hover { color:var(--text-1); }
-.chip[aria-pressed="true"] { color:var(--text-1); }
-.chip[aria-pressed="true"]::after { content:""; position:absolute; left:var(--space-3); right:var(--space-3); bottom:0; height:2px; border-radius:2px 2px 0 0; background:var(--accent); }
-.chip:first-child[aria-pressed="true"]::after { left:0; }
+.chip:hover { color:var(--text-1); background:var(--fill-1); }
+.chip[aria-pressed="true"] { color:var(--text-1); background:var(--fill-3); }
 .chip:focus-visible { outline-offset:-2px; }
-.tool { flex:none; width:var(--control-h); height:var(--control-h); display:inline-grid; place-items:center; padding:0; border:0;
-  border-radius:var(--radius-sm); background:transparent; color:var(--text-3); transition:background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
-.tool:hover { background:var(--surface-3); color:var(--text-1); }
+.tool { flex:none; width:36px; height:36px; display:inline-grid; place-items:center; padding:0; border:0;
+  border-radius:50%; background:transparent; color:var(--text-2); transition:background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.tool:hover { background:var(--fill-2); color:var(--text-1); }
 .tool:disabled { opacity:.5; cursor:default; background:transparent; }
-.search { display:none; align-items:center; gap:var(--space-2); height:var(--control-h); padding:0 10px; min-width:0;
-  background:var(--input-bg); border:1px solid var(--border-strong); border-radius:var(--radius-sm); color:var(--text-3);
+.search { display:none; align-items:center; gap:var(--space-2); height:36px; padding:0 var(--space-3); min-width:0;
+  background:var(--input-bg); border:1px solid var(--border-strong); border-radius:var(--radius-pill); color:var(--text-3);
   transition:border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
 .search:hover { border-color:var(--border-hover); }
 .search:focus-within { border-color:var(--focus); box-shadow:0 0 0 3px var(--focus-soft); }
@@ -125,23 +125,23 @@ h2 { display:var(--news-title-display, block); flex:none; padding-right:var(--sp
 .bar.searching .chips, .bar.searching .search-open, .bar.searching h2 { display:none; }
 .bar.searching .search { display:flex; flex:1; }
 .bar.searching .search-close { display:inline-grid; }
-.bar.searching { padding:6px 0; }
 
 /* ---------- status line and sources ---------- */
-.status-row { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1) var(--space-3); margin-bottom:var(--space-3); color:var(--text-3); font-size:var(--fs-12); }
+.status-row { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-1) var(--space-3); margin-bottom:var(--space-3); padding:0 var(--space-1); color:var(--text-on-page, var(--text-3)); font-size:var(--fs-12); }
 .status { font-variant-numeric:tabular-nums; }
 .warn { color:var(--warning); }
-.feeds summary { display:inline-flex; align-items:center; gap:4px; color:var(--text-2); cursor:pointer; list-style:none; border-radius:var(--radius-xs); }
+.status-row .warn { color:var(--warning-on-page, var(--warning)); }
+.feeds summary { display:inline-flex; align-items:center; gap:4px; color:inherit; font-weight:var(--fw-medium); cursor:pointer; list-style:none; border-radius:var(--radius-xs); }
 .feeds summary::-webkit-details-marker { display:none; }
 .feeds summary:hover { color:var(--text-1); }
 .feeds summary .ic { width:14px; height:14px; transition:transform var(--dur) var(--ease-out); }
 .feeds[open] { flex-basis:100%; }
 .feeds[open] summary .ic { transform:rotate(180deg); }
 .feed-list { display:flex; flex-wrap:wrap; gap:6px; padding-top:var(--space-2); }
-.feed-list button { display:inline-flex; align-items:center; gap:4px; height:24px; padding:0 8px; font-size:var(--fs-12); font-weight:var(--fw-medium);
-  color:var(--text-2); background:transparent; border:1px solid var(--border-strong); border-radius:var(--radius-sm);
+.feed-list button { display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 var(--space-3); font-size:var(--fs-12); font-weight:var(--fw-medium);
+  color:var(--text-2); background:var(--card-bg); border:1px solid var(--glass-border, var(--border)); border-radius:var(--radius-pill);
   transition:background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
-.feed-list button:hover { color:var(--text-1); background:var(--surface-2); }
+.feed-list button:hover { color:var(--text-1); border-color:var(--border-hover); }
 .feed-list button[aria-pressed="true"] { color:var(--text-1); background:var(--surface-3); border-color:var(--border-hover); }
 .feed-list button.bad { color:var(--warning); }
 .feed-list .ic { width:12px; height:12px; }
@@ -149,18 +149,19 @@ h2 { display:var(--news-title-display, block); flex:none; padding-right:var(--sp
 /* ---------- page layout ---------- */
 .page { display:grid; grid-template-columns:minmax(0, 1fr); gap:var(--space-4); align-items:start; }
 .col { display:grid; gap:var(--space-4); min-width:0; }
-.card { min-width:0; background:var(--surface-1); border:1px solid var(--border); border-radius:var(--radius); }
+.card { min-width:0; background:var(--card-bg); border:1px solid var(--glass-border, var(--border)); border-radius:var(--radius);
+  box-shadow:var(--glass-shadow, none); backdrop-filter:var(--glass-filter, none); }
 .sec-h { display:flex; align-items:center; gap:var(--space-2) var(--space-3); flex-wrap:wrap; padding:var(--space-4) var(--space-4) var(--space-1); }
-.sec-h h3 { display:flex; align-items:center; gap:var(--space-2); font-size:var(--fs-16); font-weight:var(--fw-semibold); letter-spacing:var(--tracking-tight); line-height:var(--lh-tight); }
-.sec-sub { color:var(--text-3); font:var(--fs-12) var(--font-mono); font-variant-numeric:tabular-nums; }
+.sec-h h3 { display:flex; align-items:center; gap:var(--space-2); font-size:var(--fs-18); font-weight:var(--fw-semibold); letter-spacing:var(--tracking-tight); line-height:var(--lh-tight); }
+.sec-sub { color:var(--text-3); font-size:var(--fs-13); font-variant-numeric:tabular-nums; }
 .more { margin-left:auto; display:inline-flex; align-items:center; gap:2px; height:var(--control-h-sm); padding:0 var(--space-2); margin-right:calc(-1 * var(--space-2));
-  border:0; border-radius:var(--radius-sm); background:transparent; color:var(--accent-text); font-size:var(--fs-13); font-weight:var(--fw-medium); }
-.more:hover { background:var(--surface-2); }
+  border:0; border-radius:var(--radius-pill); background:transparent; color:var(--accent-text); font-size:var(--fs-13); font-weight:var(--fw-medium); }
+.more:hover { background:var(--fill-2); }
 .more .ic { width:14px; height:14px; }
 .show-more { display:flex; align-items:center; justify-content:center; gap:4px; width:100%; height:40px; border:0; border-top:1px solid var(--border);
   border-radius:0 0 var(--radius) var(--radius); background:transparent; color:var(--accent-text); font-size:var(--fs-13); font-weight:var(--fw-medium);
   transition:background-color var(--dur-fast) var(--ease-out); }
-.show-more:hover { background:var(--surface-2); }
+.show-more:hover { background:var(--fill-1); }
 .show-more:focus-visible { outline-offset:-2px; }
 .dot { width:8px; height:8px; flex:none; border-radius:50%; background:var(--text-3); }
 .dot[data-t="portugal"] { background:var(--course-3); }
@@ -176,15 +177,15 @@ h2 { display:var(--news-title-display, block); flex:none; padding-right:var(--sp
 .src { display:inline-flex; align-items:center; gap:6px; min-width:0; color:var(--text-2); font-size:var(--fs-12); font-weight:var(--fw-medium); }
 .src-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .mono { width:16px; height:16px; flex:none; display:inline-grid; place-items:center; border-radius:var(--radius-xs);
-  background:var(--surface-3); border:1px solid var(--border); color:var(--text-1); font-size:10px; font-weight:var(--fw-semibold); line-height:1; }
+  background:var(--fill-3); color:var(--text-1); font-size:10px; font-weight:var(--fw-semibold); line-height:1; }
 .byline { display:flex; align-items:center; gap:var(--space-2); min-width:0; }
 .tag { display:inline-flex; align-items:center; gap:6px; color:var(--text-3); font-size:var(--fs-12); white-space:nowrap; }
 .tag::before { content:"·"; margin-right:2px; }
 .meta { display:flex; flex-wrap:wrap; align-items:center; gap:0 var(--space-2); margin-top:var(--space-1); color:var(--text-3); font-size:var(--fs-12); }
 .meta > * + *::before { content:"·"; margin-right:var(--space-2); }
-.t { font-family:var(--font-mono); font-variant-numeric:tabular-nums; }
+.t { font-variant-numeric:tabular-nums; }
 .thumb { display:block; flex:none; border-radius:var(--radius-sm); }
-.thumb img { display:block; object-fit:cover; border-radius:var(--radius-sm); background:var(--surface-2); }
+.thumb img { display:block; object-fit:cover; border-radius:var(--radius-sm); background:var(--well); }
 
 /* ---------- story: lead headline, picture, related coverage ---------- */
 .stories { padding:0 var(--space-4); }
@@ -201,11 +202,11 @@ h2 { display:var(--news-title-display, block); flex:none; padding-right:var(--sp
 .rel a, .all a { display:block; margin-top:2px; font-size:var(--fs-14); font-weight:var(--fw-medium); line-height:var(--lh-tight); text-wrap:pretty; }
 .rel .meta, .all .meta { margin-top:2px; }
 .rel li:nth-child(n+3) { display:none; }
-.cov { grid-area:cov; justify-self:start; display:inline-flex; align-items:center; gap:6px; height:var(--control-h-sm); margin-top:var(--space-3); padding:0 10px;
-  border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:transparent; color:var(--text-2); font-size:var(--fs-12); font-weight:var(--fw-medium);
+.cov { grid-area:cov; justify-self:start; display:inline-flex; align-items:center; gap:6px; height:var(--control-h-sm); margin-top:var(--space-3); padding:0 var(--space-3);
+  border:1px solid var(--border-strong); border-radius:var(--radius-pill); background:var(--fill-1); color:var(--text-2); font-size:var(--fs-12); font-weight:var(--fw-medium);
   transition:background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
-.cov:hover { background:var(--surface-2); border-color:var(--border-hover); color:var(--text-1); }
-.cov[aria-expanded="true"] { background:var(--surface-3); color:var(--text-1); }
+.cov:hover { background:var(--fill-2); color:var(--text-1); }
+.cov[aria-expanded="true"] { background:var(--fill-3); color:var(--text-1); }
 .cov .ic { width:14px; height:14px; color:var(--accent-text); }
 
 /* ---------- rows: Latest, topic sections, search results ---------- */
@@ -216,23 +217,23 @@ h2 { display:var(--news-title-display, block); flex:none; padding-right:var(--sp
 .r-title { display:block; margin-top:4px; font-weight:var(--fw-medium); line-height:var(--lh-tight); text-wrap:pretty; }
 .row .thumb img { width:64px; height:64px; }
 .rows.sections { display:grid; grid-template-columns:minmax(0, 1fr); column-gap:var(--space-6); }
-.latest .row { padding:10px 0; }
+.latest .row { padding:var(--space-3) 0; }
 .latest .r-title { font-size:var(--fs-13); }
 .latest .meta { margin-top:2px; }
 
 /* ---------- states ---------- */
 .state { display:flex; gap:var(--space-3); align-items:flex-start; padding:var(--space-5) var(--space-4); }
-.state .tile { width:32px; height:32px; flex:none; display:grid; place-items:center; border-radius:var(--radius-sm); background:var(--surface-2); border:1px solid var(--border); color:var(--text-2); }
+.state .tile { width:32px; height:32px; flex:none; display:grid; place-items:center; border-radius:var(--radius-sm); background:var(--well); color:var(--text-2); }
 .state.error .tile { color:var(--danger); }
 .state b { display:block; font-weight:var(--fw-medium); }
 .state span { display:block; color:var(--text-2); font-size:var(--fs-13); margin-top:2px; }
-.state code { font:var(--fs-12) var(--font-mono); color:var(--text-1); background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-xs); padding:1px 5px; }
-.retry { margin-top:var(--space-3); height:var(--control-h-sm); padding:0 10px; font-size:var(--fs-12); font-weight:var(--fw-medium);
-  background:var(--surface-2); border:1px solid var(--border-strong); border-radius:var(--radius-sm); }
-.retry:hover { background:var(--surface-3); border-color:var(--border-hover); }
+.state code { font:var(--fs-12) var(--font-mono); color:var(--text-1); background:var(--well); border-radius:var(--radius-xs); padding:2px 6px; }
+.retry { margin-top:var(--space-3); height:var(--control-h-sm); padding:0 var(--space-3); font-size:var(--fs-12); font-weight:var(--fw-medium);
+  background:var(--fill-2); border:1px solid var(--border-strong); border-radius:var(--radius-pill); }
+.retry:hover { background:var(--fill-3); }
 .skel { display:grid; gap:10px; padding:var(--space-4) 0; border-top:1px solid var(--border); }
 .skel:first-child { border-top:0; }
-.skel span { display:block; height:12px; border-radius:var(--radius-xs); background:var(--surface-2); }
+.skel span { display:block; height:12px; border-radius:var(--radius-xs); background:var(--fill-2); }
 .skel span:nth-child(1) { width:28%; } .skel span:nth-child(2) { width:82%; height:16px; } .skel span:nth-child(3) { width:64%; height:16px; } .skel span:nth-child(4) { width:18%; }
 
 /* ---------- wider panels ---------- */
@@ -253,7 +254,6 @@ h2 { display:var(--news-title-display, block); flex:none; padding-right:var(--sp
   .search-open, .search-close { display:none !important; }
   .bar.searching .chips, .bar.searching h2 { display:flex; }
   .bar.searching .search { flex:none; }
-  .bar.searching { padding:0; }
 }
 @container (min-width: 960px) {
   .page { grid-template-columns:minmax(0, 1fr) 300px; }
@@ -279,7 +279,7 @@ h2 { display:var(--news-title-display, block); flex:none; padding-right:var(--sp
 
 /* ---------- compact tile ---------- */
 :host([compact]) { height:100%; container-type:normal; }
-.tile-wrap { display:flex; flex-direction:column; height:100%; background:var(--surface-1); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; }
+.tile-wrap { display:flex; flex-direction:column; height:100%; background:var(--card-bg); border:1px solid var(--glass-border, var(--border)); border-radius:var(--radius); overflow:hidden; }
 .tile-head { display:flex; align-items:center; gap:var(--space-3); padding:var(--space-3) var(--space-3) var(--space-2) var(--space-4); }
 .tile-head .status { margin-right:auto; color:var(--text-3); font-size:var(--fs-12); }
 .tile-wrap .rows { flex:1; overflow:auto; }
@@ -336,6 +336,7 @@ class NewsPanel extends HTMLElement {
   disconnectedCallback() {
     clearInterval(this.tick);
     clearTimeout(this.poll);
+    this.closeGlobe();
     this.built = false;
   }
 
@@ -348,6 +349,7 @@ class NewsPanel extends HTMLElement {
 
   build() {
     const root = this.shadowRoot;
+    this.closeGlobe();
     if (this.compact) {
       root.innerHTML = `<style>${CSS}</style><div class="tile-wrap" part="panel">
         <div class="tile-head"><h2>News</h2><span class="status"></span>
@@ -474,7 +476,7 @@ class NewsPanel extends HTMLElement {
   }
 
   topicList() {
-    return [{ id: TOP, label: 'Top stories' }, ...(this.view?.topics || [])];
+    return [{ id: TOP, label: 'Top stories' }, { id: GLOBE, label: 'Globe' }, ...(this.view?.topics || [])];
   }
 
   // The topic in use: one the data knows, else Top stories.
@@ -516,13 +518,16 @@ class NewsPanel extends HTMLElement {
     details.querySelector('summary').innerHTML = `<span>${feeds.length} sources</span>${failed ? `<span class="warn">· ${failed} failed</span>` : ''}${ICON.down}`;
     details.querySelector('.feed-list').innerHTML = feeds.map((f) =>
       `<button type="button" data-src="${esc(f.name)}" aria-pressed="${f.name === this.source}" class="${f.ok ? '' : 'bad'}"
-        title="${esc(f.ok ? `${f.count} headlines` : `Did not load this time (${f.error || 'error'}). The other sources still update.`)}">${f.ok ? '' : ICON.warn}${esc(f.name)}</button>`).join('');
+        title="${esc(f.ok ? `${f.count} headlines${f.fallback ? ', through Google News' : ''}` : `Did not load this time (${f.error || 'error'}). The other sources still update.`)}">${f.ok ? '' : ICON.warn}${esc(f.name)}</button>`).join('');
   }
 
   renderBody() {
     const body = this.shadowRoot.querySelector('.body');
     if (!body) return;
     body.removeAttribute('aria-busy');
+    const t = this.view && this.current();
+    if (t?.id === GLOBE && !this.query && !this.source) return this.openGlobe(body);
+    this.closeGlobe();
     if (!this.view) {
       body.innerHTML = `<div class="card">${this.errorState()}</div>`;
       return;
@@ -531,8 +536,30 @@ class NewsPanel extends HTMLElement {
       body.innerHTML = this.resultsPage();
       return;
     }
-    const t = this.current();
     body.innerHTML = t.id === TOP ? this.homePage() : this.topicPage(t);
+  }
+
+  // The Globe tab. Its code and map load the first time it opens; later renders only pass it new data.
+  async openGlobe(body) {
+    if (this.globe) { this.globe.api?.update(this.view); return; }
+    const globe = this.globe = { api: null };
+    body.innerHTML = SKELETON;
+    try {
+      const { createGlobe } = await import('./globe.js');
+      if (this.globe !== globe) return; // left the tab meanwhile
+      globe.api = createGlobe(body, { esc, ago, link, source, dot });
+      globe.api.update(this.view);
+    } catch (e) {
+      if (this.globe !== globe) return;
+      console.error('[news] globe:', e);
+      this.closeGlobe();
+      body.innerHTML = `<div class="card">${this.emptyState('The globe could not load', 'Check the connection, then open it again.', true)}</div>`;
+    }
+  }
+
+  closeGlobe() {
+    this.globe?.api?.destroy();
+    this.globe = null;
   }
 
   errorState() {

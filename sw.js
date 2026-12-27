@@ -13,10 +13,11 @@ var SHELL = 'pd-shell'; // the app's own files and the "/" page
 var DATA = 'pd-data';   // the signed-in user's uni data and headlines; js/online.js and js/login.js delete it
 
 // Every file the app loads, including the ones it loads late. server/test/static.test.mjs checks
-// that each one exists and is served: a single miss fails the install and offline never turns on.
+// that none is missing here, and that each one exists and is served: a single wrong name fails
+// the install and offline never turns on.
 var FILES = [
   '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png',
-  '/fonts/Geist-Variable.woff2', '/fonts/GeistMono-Variable.woff2',
+  '/fonts/Inter-Variable.woff2', '/fonts/Inter-Variable-Ext.woff2', '/img/backdrop.webp',
   '/css/tokens.css', '/css/app.css', '/css/online.css', '/css/tutor.css',
   '/js/online.js', '/js/store.js', '/js/core.js', '/js/app.js', '/js/tabs.js', '/js/tooltip.js', '/js/tutor.js',
   '/js/modules/uni.js', '/js/modules/meals.js', '/js/modules/news.js',
@@ -24,7 +25,7 @@ var FILES = [
   '/modules/workouts/workouts.css', '/modules/workouts/insights.css', '/modules/workouts/exercises.js',
   '/modules/workouts/workouts.js', '/modules/workouts/insights.js', '/modules/workouts/transfer.js',
   '/modules/workouts/register.js', '/modules/workouts/exercise-howto.js',
-  '/modules/uni/panel.js', '/modules/news/news-panel.js'
+  '/modules/uni/panel.js', '/modules/news/news-panel.js', '/modules/news/globe.js', '/modules/news/world.json'
 ];
 
 // Only this server's own, direct answers are kept. Every answer of server/server.mjs carries the
