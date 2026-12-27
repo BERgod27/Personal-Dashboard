@@ -513,6 +513,11 @@
   .wt-root .wt-setno, .wt-root .wt-prev { height: 32px; }
   .wt-root .wt-search input { font-size: var(--fs-16); }
 }
+/* A mouse can't swipe a sideways row, so the picker shows every filter there. Touch keeps one row each. */
+@media (pointer: fine) {
+  .wt-sheet { overflow-y: auto; }
+  .wt-chips { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }
+}
 @media (prefers-reduced-motion: reduce) {
   .wt-root *, .wt-restbar, .wt-toast, .wt-sheet, .wt-sheet-wrap { animation: none !important; transition: none !important; }
 }
