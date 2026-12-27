@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { parseFeed } from './lib/parse.mjs';
 import { clusterStories, pickTopStories } from './lib/cluster.mjs';
+import { placeStories } from './lib/places.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const FEEDS_FILE = process.env.NEWS_FEEDS || join(ROOT, 'feeds.json');
@@ -30,9 +31,10 @@ const UA = 'Mozilla/5.0 (PersonalDashboard NewsPanel; +https://localhost)';
 let cache = null;
 let inflight = null;
 
-// Bumped whenever the shape of the data changes (2: topics and stories). A copy saved by an older
+// Bumped whenever the shape of the data changes (2: topics and stories, 3: where a
+// story happened). A copy saved by an older
 // version is fetched again instead of served, or the page would keep showing the old tabs.
-export const FORMAT = 2;
+export const FORMAT = 3;
 export const isCurrent = (data) => data?.format === FORMAT;
 
 async function loadConfig() {
@@ -121,6 +123,9 @@ export async function fetchFeed(feed, cfg) {
   return backup;
 }
 
+// A Google News search of one site also finds its section pages ("Culture + Reviews", "Health").
+const isIndexPage = (title) => / \+ /.test(title) || title.trim().split(/\s+/).length < 3;
+
 async function fetchFrom(feed, cfg) {
   const started = Date.now();
   const topic = topicOf(feed);
@@ -129,7 +134,7 @@ async function fetchFrom(feed, cfg) {
     if (!items.length) throw new Error('no items found (not an RSS/Atom feed?)');
     const isGoogleNews = feed.url.includes('news.google.com');
     const max = feed.maxItems ?? cfg.maxItemsPerFeed ?? 15;
-    const out = items.filter((i) => /^https?:\/\//i.test(i.link)).slice(0, max).map(({ outlet, ...i }) => {
+    const out = items.filter((i) => /^https?:\/\//i.test(i.link)).map(({ outlet, ...i }) => {
       const item = {
         id: idOf(i.link),
         ...i,
@@ -145,7 +150,7 @@ async function fetchFrom(feed, cfg) {
         if (outlet) { item.source = outlet; item.via = feed.name; }
       }
       return item;
-    });
+    }).filter((i) => !isGoogleNews || !isIndexPage(i.title)).slice(0, max);
     return { status: { name: feed.name, topic, category: topic, ok: true, count: out.length, ms: Date.now() - started }, items: out };
   } catch (err) {
     const msg = err.name === 'TimeoutError' ? 'timed out' : err.cause?.code || err.message;
@@ -172,7 +177,7 @@ export function merge(cfg, results, now = Date.now()) {
     rank.set(it, r); // the lead of a story comes from the outlet listed first in feeds.json
   }
   items.sort((a, b) => (b.published ? Date.parse(b.published) : 0) - (a.published ? Date.parse(a.published) : 0));
-  const stories = clusterStories(items, { now, rankOf: (i) => rank.get(i) ?? 0 });
+  const stories = placeStories(clusterStories(items, { now, rankOf: (i) => rank.get(i) ?? 0 }), items);
   return { items, stories, top: pickTopStories(stories, { count: cfg.topStories ?? 10, perTopic: 3 }) };
 }
 
@@ -207,7 +212,7 @@ export async function refresh() {
 }
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2' };
-const STATIC = new Set(['/index.html', '/news-panel.js', '/feeds.json', '/data/news.json']);
+const STATIC = new Set(['/index.html', '/news-panel.js', '/globe.js', '/world.json', '/feeds.json', '/data/news.json']);
 // The dashboard's design tokens and fonts, so the panel page looks the same when opened from this helper.
 const SHARED = new Map([
   ['/css/tokens.css', '../../css/tokens.css'],

@@ -68,7 +68,7 @@ or from JS: `import { mount } from './modules/news/news-panel.js'; mount(el, { a
 | Attribute | Default | Meaning |
 |---|---|---|
 | `api` | `http://localhost:8787` | Where `server.mjs` runs |
-| `topic` | last one picked on this device, else `top` | Tab to open: `top` or any topic id in feeds.json (`category` still works) |
+| `topic` | last one picked on this device, else `top` | Tab to open: `top`, `globe` or any topic id in feeds.json (`category` still works) |
 | `limit` | `20` | Stories shown in a topic tab before **Show more** (headlines, in compact mode) |
 | `compact` | off | A plain list of the top stories, for a small tile |
 
@@ -88,7 +88,8 @@ It fires a `news-updated` event (detail = the JSON payload) after each load.
   topics: [{ id, label }],                 // also sent as `categories`, the older name
   feeds:  [{ name, topic, ok, count, error? }],
   top:    ['s…'],                          // ids of the top stories, in order
-  stories: [{ id, topic, topics, lead, related: ['…'], sources, published, score }],
+  stories: [{ id, topic, topics, lead, related: ['…'], sources, published, score,
+              place?: { name, country, lat, lon }, also?: [place] }],
   items:  [{ id, title, link, published, summary, image, source, via?, topic, category }],
 }
 ```
@@ -96,6 +97,17 @@ It fires a `news-updated` event (detail = the JSON payload) after each load.
 Stories point to headlines by `id`. `?topic=business` keeps that topic's headlines and the stories filed
 under it (with every headline they point to); `?category=` is the older name. `?limit=` caps both lists.
 Headlines found through Google News carry their real outlet in `source` and the Google News feed in `via`.
+
+## The globe
+
+The **Globe** tab pins up to 30 of the most important stories where they happened: the page's top stories
+first, then the rest by score. Feeds carry no coordinates, so `lib/places.mjs` reads the place from the
+headlines (and the summary, where it says "in …") using the names in `lib/gazetteer.mjs`. A story that names
+no place gets no pin, and a guess can be wrong. To add a place, add a line to `CITIES`.
+
+`globe.js` draws on a 2D canvas, only when something changes. Drag to turn it; zoom with the buttons, a
+pinch, Ctrl/Cmd + wheel, or + and -. A dashed line leads to the other places a headline names. The map,
+`world.json`, is Natural Earth 1:50m (public domain), simplified by `tools/build-world.mjs`.
 
 ## Edit the outlets
 
@@ -147,5 +159,7 @@ then `NEWS_FEEDS=test/feeds.test.json node server.mjs`.
 - `lib/parse.mjs`: small RSS 2.0 / RSS 1.0 / Atom parser
 - `news-panel.js`: the `<news-panel>` web component
 - `index.html`: standalone page
+- `globe.js`, `world.json`: the Globe tab and its map (`tools/build-world.mjs` makes the map)
+- `lib/places.mjs`, `lib/gazetteer.mjs`: where a story happened
 - `feeds.json`: topics and outlets
 - `test/`: tests, sample headlines and offline sample feeds

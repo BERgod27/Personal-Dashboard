@@ -206,6 +206,16 @@ test('the fallback address is read only when the feed itself fails', async () =>
   assert.equal(both.status.error, 'HTTP 500', "the feed's own error is the one shown");
 });
 
+test("a Google News search's section pages are left out", async () => {
+  const xml = (titles) => `<rss><channel>${titles.map((t, i) => `<item><title>${t} - The Paper</title><link>https://example.com/${i}</link><source url="https://example.com">The Paper</source></item>`).join('')}</channel></rss>`;
+  const srv = http.createServer((req, res) => res.end(xml(['Culture + Reviews', 'Health', 'Three rescued after boat sinks'])));
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    const got = await fetchFeed({ name: 'Search', topic: 'world', url: `http://127.0.0.1:${srv.address().port}/?like=news.google.com` }, cfg);
+    assert.deepEqual(got.items.map((i) => i.title), ['Three rescued after boat sinks']);
+  } finally { srv.closeAllConnections(); srv.close(); }
+});
+
 test('CDATA marks that were escaped do not empty the title', () => {
   const { items } = parseFeed('<rss><channel><item><title>&lt;![CDATA[ Gil Vicente vence ]]&gt;</title><link>https://example.com/1</link></item></channel></rss>');
   assert.deepEqual(items.map((i) => i.title), ['Gil Vicente vence']);
