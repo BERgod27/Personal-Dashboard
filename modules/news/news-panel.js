@@ -11,7 +11,7 @@
 //
 // Attributes
 //   api       base URL of server.mjs (default: http://localhost:8787)
-//   topic     tab to open: top (Top stories) or any topic id in feeds.json (default: the last one
+//   topic     tab to open: top (Top stories), globe (the top stories on a map) or any topic id in feeds.json (default: the last one
 //             picked on this device, else top). `category` is still read as an older name for it.
 //   limit     stories shown per topic before "Show more" (default 20); in compact mode, headlines
 //   compact   present = a plain list of the top stories for a small tile
@@ -26,6 +26,7 @@
 const SNAPSHOT_URL = new URL('./data/news.json', import.meta.url).href;
 const TOPIC_KEY = 'pd.news.topic';
 const TOP = 'top';
+const GLOBE = 'globe';
 const TOP_SHOWN = 7;   // the featured story plus six: full rows when wide screens use two columns
 const LATEST = 10;
 const PER_SECTION = 4;
@@ -335,6 +336,7 @@ class NewsPanel extends HTMLElement {
   disconnectedCallback() {
     clearInterval(this.tick);
     clearTimeout(this.poll);
+    this.closeGlobe();
     this.built = false;
   }
 
@@ -347,6 +349,7 @@ class NewsPanel extends HTMLElement {
 
   build() {
     const root = this.shadowRoot;
+    this.closeGlobe();
     if (this.compact) {
       root.innerHTML = `<style>${CSS}</style><div class="tile-wrap" part="panel">
         <div class="tile-head"><h2>News</h2><span class="status"></span>
@@ -473,7 +476,7 @@ class NewsPanel extends HTMLElement {
   }
 
   topicList() {
-    return [{ id: TOP, label: 'Top stories' }, ...(this.view?.topics || [])];
+    return [{ id: TOP, label: 'Top stories' }, { id: GLOBE, label: 'Globe' }, ...(this.view?.topics || [])];
   }
 
   // The topic in use: one the data knows, else Top stories.
@@ -515,13 +518,16 @@ class NewsPanel extends HTMLElement {
     details.querySelector('summary').innerHTML = `<span>${feeds.length} sources</span>${failed ? `<span class="warn">· ${failed} failed</span>` : ''}${ICON.down}`;
     details.querySelector('.feed-list').innerHTML = feeds.map((f) =>
       `<button type="button" data-src="${esc(f.name)}" aria-pressed="${f.name === this.source}" class="${f.ok ? '' : 'bad'}"
-        title="${esc(f.ok ? `${f.count} headlines` : `Did not load this time (${f.error || 'error'}). The other sources still update.`)}">${f.ok ? '' : ICON.warn}${esc(f.name)}</button>`).join('');
+        title="${esc(f.ok ? `${f.count} headlines${f.fallback ? ', through Google News' : ''}` : `Did not load this time (${f.error || 'error'}). The other sources still update.`)}">${f.ok ? '' : ICON.warn}${esc(f.name)}</button>`).join('');
   }
 
   renderBody() {
     const body = this.shadowRoot.querySelector('.body');
     if (!body) return;
     body.removeAttribute('aria-busy');
+    const t = this.view && this.current();
+    if (t?.id === GLOBE && !this.query && !this.source) return this.openGlobe(body);
+    this.closeGlobe();
     if (!this.view) {
       body.innerHTML = `<div class="card">${this.errorState()}</div>`;
       return;
@@ -530,8 +536,30 @@ class NewsPanel extends HTMLElement {
       body.innerHTML = this.resultsPage();
       return;
     }
-    const t = this.current();
     body.innerHTML = t.id === TOP ? this.homePage() : this.topicPage(t);
+  }
+
+  // The Globe tab. Its code and map load the first time it opens; later renders only pass it new data.
+  async openGlobe(body) {
+    if (this.globe) { this.globe.api?.update(this.view); return; }
+    const globe = this.globe = { api: null };
+    body.innerHTML = SKELETON;
+    try {
+      const { createGlobe } = await import('./globe.js');
+      if (this.globe !== globe) return; // left the tab meanwhile
+      globe.api = createGlobe(body, { esc, ago, link, source, dot });
+      globe.api.update(this.view);
+    } catch (e) {
+      if (this.globe !== globe) return;
+      console.error('[news] globe:', e);
+      this.closeGlobe();
+      body.innerHTML = `<div class="card">${this.emptyState('The globe could not load', 'Check the connection, then open it again.', true)}</div>`;
+    }
+  }
+
+  closeGlobe() {
+    this.globe?.api?.destroy();
+    this.globe = null;
   }
 
   errorState() {
