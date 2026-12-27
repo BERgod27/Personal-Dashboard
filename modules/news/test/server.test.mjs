@@ -168,6 +168,16 @@ test('redirects are checked hop by hop, and an oversized feed is refused', async
   }
 });
 
+test('feeds.json is valid, and every feed has a known topic and https addresses', async () => {
+  const real = JSON.parse(await readFile(new URL('../feeds.json', import.meta.url), 'utf8'));
+  const topics = real.topics.map((t) => t.id);
+  for (const f of real.feeds) {
+    assert.ok(topics.includes(f.topic), f.name);
+    for (const u of [f.url, f.fallback ?? f.url]) assert.equal(new URL(u).protocol, 'https:', f.name);
+  }
+  assert.equal(new Set(real.feeds.map((f) => f.name)).size, real.feeds.length, 'names are unique');
+});
+
 test('a feed in ISO-8859-1 keeps its accents, whether the header or the XML says so', async () => {
   const xml = '<?xml version="1.0" encoding="iso-8859-1"?><rss><channel><item><title>Seleção já joga amanhã</title><link>https://example.com/1</link></item></channel></rss>';
   const srv = http.createServer((req, res) => {

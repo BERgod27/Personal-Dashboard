@@ -19,7 +19,7 @@
     { "name": "Observador", "topic": "portugal", "url": "https://observador.pt/feed/", "fallback": "https://news.google.com/rss/search?q=site:observador.pt+when:1d&hl=pt-PT&gl=PT&ceid=PT:pt-150" },
     { "name": "Expresso", "topic": "portugal", "url": "https://expresso.pt/rss/ultimas", "fallback": "https://news.google.com/rss/search?q=site:expresso.pt+when:1d&hl=pt-PT&gl=PT&ceid=PT:pt-150" },
     { "name": "Jornal de Notícias", "topic": "portugal", "url": "https://news.google.com/rss/search?q=site:jn.pt+when:1d&hl=pt-PT&gl=PT&ceid=PT:pt-150", "note": "JN took its RSS feed down; Google News search scoped to jn.pt" },
-    { "name": "Diário de Notícias", "topic": "portugal", "url": "https://news.google.com/rss/search?q=site:dn.pt+when:1d&hl=pt-PT&gl=PT&ceid=PT:pt-150", "note": "DN\'s own feed (dn.pt/stories.rss) carries only a couple of items, some of them paid notices; Google News search scoped to dn.pt" },
+    { "name": "Diário de Notícias", "topic": "portugal", "url": "https://news.google.com/rss/search?q=site:dn.pt+when:1d&hl=pt-PT&gl=PT&ceid=PT:pt-150", "note": "DN's own feed (dn.pt/stories.rss) carries only a couple of items, some of them paid notices; Google News search scoped to dn.pt" },
 
     { "name": "BBC News", "topic": "world", "url": "https://feeds.bbci.co.uk/news/world/rss.xml" },
     { "name": "Reuters", "topic": "world", "url": "https://news.google.com/rss/search?q=site:reuters.com/world+when:1d&hl=en-US&gl=US&ceid=US:en", "note": "Reuters has no public RSS; this is a Google News search scoped to reuters.com" },
