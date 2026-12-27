@@ -59,7 +59,17 @@ export function redirectAllowed(from, to) {
   return host.includes('.') && !/(^|\.)(localhost|local|localdomain|internal|intranet|lan|home|corp)$/.test(host);
 }
 
-// The body as text (UTF-8, like Response.text()), refusing anything over `limit` bytes.
+// The feed's bytes as text, in the encoding named by the content-type header or the XML
+// declaration (Record and Jornal de Negócios send ISO-8859-1), else UTF-8.
+function decodeBody(bytes, contentType) {
+  const label = /charset\s*=\s*["']?([\w-]+)/i.exec(contentType || '')?.[1]
+    || /^\s*<\?xml[^>]*\bencoding\s*=\s*["']([\w-]+)/i.exec(bytes.subarray(0, 200).toString('latin1'))?.[1];
+  let decoder;
+  try { decoder = new TextDecoder(label || 'utf-8'); } catch { decoder = new TextDecoder(); } // unknown name
+  return decoder.decode(bytes);
+}
+
+// The body as text, refusing anything over `limit` bytes.
 async function readCapped(res, limit) {
   if (Number(res.headers.get('content-length')) > limit) {
     await res.body?.cancel().catch(() => {});
@@ -73,7 +83,7 @@ async function readCapped(res, limit) {
     if (size > limit) throw new Error('feed too large');
     chunks.push(chunk);
   }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return decodeBody(Buffer.concat(chunks), res.headers.get('content-type'));
 }
 
 // Fetch a feed's text, following redirects by hand so that each hop is checked.
@@ -100,7 +110,18 @@ export async function fetchText(url, { limit = MAX_FEED_BYTES } = {}) {
   }
 }
 
+// One feed's headlines. If its own address fails and feeds.json gives a `fallback`, that is read
+// instead; when both fail, the first error is the one reported.
 export async function fetchFeed(feed, cfg) {
+  const own = await fetchFrom(feed, cfg);
+  if (own.status.ok || !feed.fallback) return own;
+  const backup = await fetchFrom({ ...feed, url: feed.fallback }, cfg);
+  if (!backup.status.ok) return own;
+  backup.status.fallback = own.status.error; // loaded, but not from its own address: why
+  return backup;
+}
+
+async function fetchFrom(feed, cfg) {
   const started = Date.now();
   const topic = topicOf(feed);
   try {

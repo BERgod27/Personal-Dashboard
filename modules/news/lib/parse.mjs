@@ -77,7 +77,8 @@ function dropTags(s) {
 function unwrap(raw) {
   if (raw == null) return '';
   const cdata = raw.match(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/);
-  return cdata ? cdata[1] : decodeEntities(dropCdataMarks(raw));
+  // Record escapes the marks themselves (&lt;![CDATA[ ... ]]&gt;), so they can also show up once decoded.
+  return cdata ? cdata[1] : dropCdataMarks(decodeEntities(dropCdataMarks(raw)));
 }
 
 export function stripHtml(html) {

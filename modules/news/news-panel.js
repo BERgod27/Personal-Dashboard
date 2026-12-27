@@ -515,7 +515,7 @@ class NewsPanel extends HTMLElement {
     details.querySelector('summary').innerHTML = `<span>${feeds.length} sources</span>${failed ? `<span class="warn">· ${failed} failed</span>` : ''}${ICON.down}`;
     details.querySelector('.feed-list').innerHTML = feeds.map((f) =>
       `<button type="button" data-src="${esc(f.name)}" aria-pressed="${f.name === this.source}" class="${f.ok ? '' : 'bad'}"
-        title="${esc(f.ok ? `${f.count} headlines` : `Did not load this time (${f.error || 'error'}). The other sources still update.`)}">${f.ok ? '' : ICON.warn}${esc(f.name)}</button>`).join('');
+        title="${esc(f.ok ? `${f.count} headlines${f.fallback ? ', through Google News' : ''}` : `Did not load this time (${f.error || 'error'}). The other sources still update.`)}">${f.ok ? '' : ICON.warn}${esc(f.name)}</button>`).join('');
   }
 
   renderBody() {

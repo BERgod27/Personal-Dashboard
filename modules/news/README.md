@@ -124,7 +124,10 @@ Default sources:
 
 Each topic except Portugal and World also reads the matching Google News section from the Portuguese
 edition, so the Portuguese side of a topic isn't empty; those headlines are credited to their own outlets.
-Reuters and AP stopped publishing public RSS, so those two use a Google News search limited to their sites.
+Reuters, AP and Jornal de Notícias have no public RSS, and Diário de Notícias' own feed is nearly empty, so
+those four use a Google News search limited to their sites.
+A feed can also have a `fallback` address, read only when its own `url` fails (some outlets refuse requests
+from hosting providers). The ones set up now are Google News searches such as `site:expresso.pt when:1d`.
 FT and The Economist feeds show headlines and teasers; full articles stay behind their paywalls.
 
 ## Test it

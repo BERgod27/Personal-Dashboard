@@ -168,6 +168,39 @@ test('redirects are checked hop by hop, and an oversized feed is refused', async
   }
 });
 
+test('a feed in ISO-8859-1 keeps its accents, whether the header or the XML says so', async () => {
+  const xml = '<?xml version="1.0" encoding="iso-8859-1"?><rss><channel><item><title>Seleção já joga amanhã</title><link>https://example.com/1</link></item></channel></rss>';
+  const srv = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': req.url === '/header' ? 'text/xml; charset=ISO-8859-1' : req.url === '/odd' ? 'text/xml; charset=nonsense' : 'text/xml' });
+    res.end(req.url === '/odd' ? Buffer.from(xml) : Buffer.from(xml, 'latin1'));
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  try {
+    for (const path of ['/header', '/prolog', '/odd']) {
+      assert.match(await fetchText(`http://127.0.0.1:${srv.address().port}${path}`), /Seleção já joga amanhã/, path);
+    }
+  } finally { srv.closeAllConnections(); srv.close(); }
+});
+
+test('the fallback address is read only when the feed itself fails', async () => {
+  const [good, down] = ['Sample RSS', 'Down'].map((n) => feeds.find((f) => f.name === n));
+  const saved = await fetchFeed({ ...down, fallback: good.url }, cfg);
+  assert.equal(saved.status.ok, true);
+  assert.equal(saved.status.name, 'Down');
+  assert.equal(saved.status.fallback, 'HTTP 500');
+  assert.ok(saved.items.length > 0);
+  const direct = await fetchFeed({ ...good, fallback: down.url }, cfg);
+  assert.equal(direct.status.ok, true);
+  assert.equal(direct.status.fallback, undefined);
+  const both = await fetchFeed({ ...down, fallback: feeds.find((f) => f.name === 'Not a feed').url }, cfg);
+  assert.equal(both.status.error, 'HTTP 500', "the feed's own error is the one shown");
+});
+
+test('CDATA marks that were escaped do not empty the title', () => {
+  const { items } = parseFeed('<rss><channel><item><title>&lt;![CDATA[ Gil Vicente vence ]]&gt;</title><link>https://example.com/1</link></item></channel></rss>');
+  assert.deepEqual(items.map((i) => i.title), ['Gil Vicente vence']);
+});
+
 test('a character reference past the end of Unicode does not lose the feed', () => {
   assert.equal(decodeEntities('a &#99999999; b &#x110000; c &#128512; &amp;'), 'a &#99999999; b &#x110000; c \u{1F600} &');
   const { items } = parseFeed('<rss><channel><item><title>Bad &#4294967296; ref</title><link>https://example.com/1</link></item></channel></rss>');
