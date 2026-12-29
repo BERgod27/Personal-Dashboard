@@ -37,9 +37,10 @@ const CSS = `
 .g-stage canvas.hit { cursor:pointer; }
 .g-stage canvas:focus-visible { outline:2px solid var(--focus); outline-offset:-3px; border-radius:var(--radius); }
 .g-zoom { position:absolute; right:var(--space-3); top:var(--space-3); display:grid; border:1px solid rgb(255 255 255 / 0.1); border-radius:var(--radius-pill); background:rgb(27 28 32 / 0.9); }
-.g-zoom button, .g-step button { width:36px; height:36px; display:grid; place-items:center; padding:0; border:0; border-radius:50%; background:transparent; color:#c4c4ca; }
+.g-zoom button, .g-step button { width:var(--tab-h, 36px); height:var(--tab-h, 36px); display:grid; place-items:center; padding:0; border:0; border-radius:50%; background:transparent; color:#c4c4ca; }
 .g-zoom button:hover, .g-step button:hover { background:rgb(255 255 255 / 0.1); color:#f5f5f7; }
-.g-msg { position:absolute; inset:0; display:grid; place-items:center; padding:var(--space-6); text-align:center; color:#c4c4ca; font-size:var(--fs-13); pointer-events:none; }
+.g-msg { position:absolute; inset:0; display:grid; place-items:center; padding:var(--space-6); text-align:center; color:#c4c4ca; font-size:var(--fs-13); pointer-events:none;
+  text-shadow:0 0 4px #0d0e11, 0 0 8px #0d0e11, 0 0 12px #0d0e11, 0 0 16px #0d0e11; }
 .g-card { position:absolute; left:var(--space-3); right:var(--space-3); bottom:var(--space-3); padding:var(--space-3) var(--space-4); color:#f5f5f7;
   background:rgb(27 28 32 / 0.94); border:1px solid rgb(255 255 255 / 0.1); border-radius:var(--radius-sm); }
 .g-where { display:flex; align-items:center; gap:var(--space-2); min-height:36px; margin:-4px -8px 0 0; font-size:var(--fs-12); color:#a8a8ae; }
@@ -54,7 +55,9 @@ const CSS = `
 .g-side h3 { white-space:nowrap; }
 .g-side { display:flex; flex-direction:column; min-width:0; min-height:0; }
 .g-spans { display:flex; gap:2px; margin-left:auto; padding:3px; background:var(--well); border-radius:var(--radius-pill); }
-.g-spans button { height:28px; padding:0 10px; border:0; border-radius:var(--radius-pill); background:transparent; color:var(--text-2); font-size:var(--fs-12); font-weight:var(--fw-medium); }
+.g-spans button { position:relative; height:max(28px, var(--seg-h, 28px)); padding:0 10px; border:0; border-radius:var(--radius-pill); background:transparent; color:var(--text-2); font-size:var(--fs-12); font-weight:var(--fw-medium); }
+.g-spans button::after { content:""; position:absolute; inset:calc(-1 * var(--hit, 0px)) 0; }
+.g-spans button { white-space:nowrap; }
 .g-spans button:hover { color:var(--text-1); }
 .g-spans button[aria-pressed="true"] { background:var(--fill-3); color:var(--text-1); }
 .g-note { padding:0 var(--space-4) var(--space-2); color:var(--text-3); font-size:var(--fs-12); }
