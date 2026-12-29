@@ -553,6 +553,7 @@
     $('backup-status').textContent = '';
     $('restore-status').textContent = '';
     armErase(false);
+    armRestore(false);
     sdlg.showModal();
   });
   $('settings-close').addEventListener('click', function () { sdlg.close(); });
@@ -596,9 +597,23 @@
     r.readAsText(f);
   });
 
+  /* Restore replaces everything, so it asks first, like Erase. */
+  function armRestore(on) {
+    $('restore-btn').hidden = on;
+    $('restore-cancel').hidden = !on;
+    $('restore-confirm').hidden = !on;
+    $('restore-status').textContent = on ? 'Replace everything here with this backup?' : '';
+    if (on) $('restore-cancel').focus();
+  }
   $('restore-btn').addEventListener('click', function () {
+    if (!$('restore-text').value.trim()) { $('restore-status').textContent = 'Paste a backup or choose a file first.'; return; }
+    armRestore(true);
+  });
+  $('restore-cancel').addEventListener('click', function () { armRestore(false); $('restore-btn').focus(); });
+  $('restore-confirm').addEventListener('click', function () {
     var text = $('restore-text').value.trim();
-    if (!text) { $('restore-status').textContent = 'Paste a backup or choose a file first.'; return; }
+    armRestore(false);
+    $('restore-btn').focus();
     try {
       Store.importJSON(text);
       $('restore-text').value = '';

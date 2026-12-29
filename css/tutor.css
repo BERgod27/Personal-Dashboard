@@ -16,6 +16,12 @@
 .tutor-fab svg.ic { color: var(--text-2); }
 .tutor-fab:hover { border-color: var(--border-hover); }
 .tutor-fab:active { transform: scale(0.97); }
+/* a running rest timer has the spot above the tab bar, so Ask moves up; in Workouts it
+   steps aside until the rest is over, because up there it would cover the sets to tick */
+@media (max-width: 959px) {
+  body:has(.wt-layer.has-rest) .tutor-fab { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 92px); }
+  body:has(.wt-layer.has-rest):has(.app[data-view="workouts"]) .tutor-fab { display: none; }
+}
 .tutor-open .tutor-fab { opacity: 0; pointer-events: none; }
 
 .tutor-panel {

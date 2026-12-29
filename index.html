@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="css/tutor.css">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<meta name="theme-color" content="#1a1b1e">
+<meta name="theme-color" content="#101112">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 </head>
 <body>
@@ -221,7 +221,9 @@
       <div class="row">
         <label class="btn" for="restore-file">Choose file</label>
         <input id="restore-file" type="file" accept="application/json,.json" class="sr-only">
-        <button class="btn primary" id="restore-btn" type="button">Restore</button>
+        <button class="btn" id="restore-btn" type="button">Restore</button>
+        <button class="btn" id="restore-cancel" type="button" hidden>Cancel</button>
+        <button class="btn danger solid" id="restore-confirm" type="button" hidden>Replace my data</button>
         <span class="status-text" id="restore-status" aria-live="polite"></span>
       </div>
     </section>
