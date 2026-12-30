@@ -103,19 +103,19 @@ private fun UniSections(uni: Uni, now: LocalDateTime) = BoxWithConstraints {
         val deadlines = uni.deadlines(now)
         val lists = listOf<@Composable (Modifier) -> Unit>(
             { place ->
-                Section("Exams", if (exams.isEmpty()) "" else "${exams.size} coming up", place) {
+                Section("Exams", place, if (exams.isEmpty()) "" else "${exams.size} coming up") {
                     if (exams.isEmpty()) EmptyCard("No exams scheduled.") else ListCard(exams) { ExamRow(it) }
                 }
             },
             { place ->
-                Section("Deadlines", "Next ${Uni.DEADLINE_DAYS} days", place) {
+                Section("Deadlines", place, "Next ${Uni.DEADLINE_DAYS} days") {
                     if (deadlines.isEmpty()) EmptyCard("Nothing due in the next ${Uni.DEADLINE_DAYS} days.") else ListCard(deadlines) { DeadlineRow(it) }
                 }
             },
         )
         if (wide) Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { lists.forEach { it(Modifier.weight(1f)) } } else lists.forEach { it(Modifier) }
         val units = uni.units
-        if (units.isNotEmpty()) Section("Course units", uni.unitCount) { Grid(units, least = 148.dp) { unit, place -> UnitCard(unit, place) } }
+        if (units.isNotEmpty()) Section("Course units", note = uni.unitCount) { Grid(units, least = 148.dp) { unit, place -> UnitCard(unit, place) } }
         val fees = uni.fees(now)
         val print = uni.printBalance
         if (fees != null || print != null) Section("Fees and printing") {
@@ -165,7 +165,7 @@ private fun Timetable(uni: Uni, now: LocalDateTime, wide: Boolean) {
         val to = monday(day).plusWeeks(weeks).plusDays(minOf(day.weekday, 4).toLong())
         picked = to.takeIf { it != opening }
     }
-    Section("Timetable", uni.weekLabel(day), end = { StepButtons("week", monday(day) == monday(today), { step(it) }) { picked = null } }) {
+    Section("Timetable", note = uni.weekLabel(day), end = { StepButtons("week", monday(day) == monday(today), { step(it) }) { picked = null } }) {
         val days = uni.weekOf(day)
         if (wide) WeekGrid(days, uni, now) else {
             FontScaleAtMost(1.4f) { DayPicker(days, day, today, uni) { picked = it.takeIf { it != opening } } }

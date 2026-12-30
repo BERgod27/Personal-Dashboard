@@ -24,12 +24,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -102,6 +105,7 @@ object Tokens {
 
     /** For small text that sits straight on the backdrop. */
     val dangerOnPage = Color(0xFFFFC4BE)
+    val warningOnPage = Color(0xFFF3DCA6)
 
     /** One for each course on the Uni page, for dots and thin bars. */
     val courses = listOf(0xFF7F95BD, 0xFF74A28A, 0xFFC09D63, 0xFFC38772, 0xFFA78CBB, 0xFF6FA5A8, 0xFF8E91C8, 0xFFBB8197).map(::Color)
@@ -160,6 +164,24 @@ fun TextStyle.tabular() = copy(fontFeatureSettings = "tnum")
 
 fun Modifier.glass(shape: Shape = Tokens.radius, fill: Color = Tokens.glass, border: Color = Tokens.glassBorder): Modifier =
     background(fill, shape).border(1.dp, border, shape)
+
+/** One row of a glass card that is cut into rows, so that only those on screen have to be there. */
+fun Modifier.glassPart(first: Boolean = false, last: Boolean = false): Modifier {
+    val top = if (first) 20.dp else 0.dp
+    val bottom = if (last) 20.dp else 0.dp
+    return clip(RoundedCornerShape(top, top, bottom, bottom)).background(Tokens.glass).drawWithContent {
+        drawContent()
+        // The edge of a card that goes on above and below, where nothing of it shows.
+        val line = 1.dp.toPx()
+        val round = 20.dp.toPx()
+        val above = if (first) 0f else 2 * round
+        val below = if (last) 0f else 2 * round
+        drawRoundRect(
+            Tokens.glassBorder, Offset(line / 2, line / 2 - above), Size(size.width - line, size.height + above + below - line),
+            CornerRadius(round - line / 2), Stroke(line),
+        )
+    }
+}
 
 /** Keeps a live picture of the page in [layer], for the bars over it. */
 fun Modifier.recordedIn(layer: GraphicsLayer): Modifier = drawWithContent {

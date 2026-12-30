@@ -100,7 +100,7 @@ fun MealsPage(state: DashboardState, now: LocalDateTime, edit: Edit) {
     var period by rememberSaveable { mutableStateOf(BodyPeriod.QUARTER) }
     var draft by rememberSaveable(stateSaver = DRAFT) { mutableStateOf(NO_MEAL) }
 
-    LazyPage(list) { width ->
+    LazyPage(state = list) { width ->
         item { PageTitle("Refeições", "Planeia a semana e regista o que comes.") }
         item { PageTabs(MealsTab.entries, tab, { it.label }, { tab = it }, Modifier.padding(vertical = 4.dp), room = 9.dp) }
         when (tab) {

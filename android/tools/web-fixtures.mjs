@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import uniPages from './fixtures/uni.mjs';
 import mealsPages, { foods } from './fixtures/meals.mjs';
+import newsPages from './fixtures/news.mjs';
 import workouts, { gym } from './fixtures/workouts.mjs';
 
 process.env.TZ = 'Europe/Lisbon';
@@ -190,6 +191,7 @@ write('../core/src/test/resources/web.json', fixtures);
 write('../core/src/test/resources/uni.json', { note: fixtures.note, uni: uniPages() });
 write('../core/src/test/resources/workouts.json', { note: fixtures.note, ...workouts });
 write('../core/src/test/resources/meals.json', { note: fixtures.note, ...mealsPages });
+write('../core/src/test/resources/news.json', { note: fixtures.note, ...(await newsPages()) });
 writeFileSync(new URL('../core/src/main/resources/gym.json', import.meta.url), JSON.stringify(gym).replace(/\],\["/g, '],\n["') + '\n');
 write('../core/src/main/resources/foods.json', foods, 4);
 console.log(`${quick.length * lines.length} quick add lines, ${days.length} days, ${foods.groups.flatMap(([, list]) => list).length} foods`);

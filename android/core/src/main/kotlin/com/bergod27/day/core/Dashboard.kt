@@ -9,8 +9,6 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -89,13 +87,14 @@ class Dashboard(
 ) {
     private val current = MutableStateFlow(DashboardState())
     val state: StateFlow<DashboardState> = current
+    val news = NewsDesk(this, scope)
 
     private val network = Mutex()   // one conversation with the server at a time
     private val disk = Mutex()
     private var stored = DashboardState()
     private var foreground: Job? = null
     private var saving: Job? = null
-    @Volatile private var uniAsked: TimeMark? = null
+    @Volatile private var uniAsked = 0L
 
     /** Reads the copy on this phone. Call it once, before anything else. */
     suspend fun open() = withContext(Dispatchers.IO) {
@@ -179,7 +178,7 @@ class Dashboard(
             // The same person signing in again keeps the changes that were not sent yet.
             (if (s.username == name) s else DashboardState(opened = true)).copy(session = Session(name, reply.session))
         }
-        uniAsked = null
+        uniAsked = 0L
         store()
         if (foreground != null) start()
         return null
@@ -305,14 +304,15 @@ class Dashboard(
     /** Shows the last synced uni data, then has the server refresh it if it is over an hour old. */
     private suspend fun refreshUni() {
         val token = current.value.session?.token ?: return
-        if (uniAsked?.let { it.elapsedNow() < 5.minutes } == true) return   // opened again right away
+        // Opened again right away? By the phone's clock: the one that only goes forward stands still while the phone sleeps.
+        if (System.currentTimeMillis() - uniAsked in 0..5 * 60_000L) return
         fun show(uni: JsonObject?) { if (current.value.session?.token == token) showUni(uni) }
         try {
             val saved = api.call("GET", "/api/uni", token)
             if (saved.status == 200) show(saved.json) else if (saved.status == 404) show(null)
             val fresh = api.call("POST", "/api/uni/sync", token, JsonObject(mapOf("ifStale" to JsonPrimitive(true))))
             if (fresh.status == 200) fresh.json?.obj("data")?.let(::show)
-            uniAsked = TimeSource.Monotonic.markNow()
+            uniAsked = System.currentTimeMillis()
             if (fresh.json?.flag("forgotPassword") == true) {
                 current.update { it.copy(notice = "The SIGARRA sign-in failed, so your saved password was removed. Type it again in Account, Uni connections.") }
             }
@@ -355,14 +355,14 @@ class Dashboard(
         return Doc(value, if (pending) saved.obj("server") else value, saved.int("version") ?: 0, pending)
     }
 
-    private fun read(name: String): JsonObject? = try {
+    internal fun read(name: String): JsonObject? = try {
         parseObject(File(dir, "$name.json").readText())
     } catch (e: IOException) {
         null
     }
 
     /** In one step, so the app being closed halfway leaves the old copy. null removes it. */
-    private fun write(name: String, json: JsonObject?) {
+    internal fun write(name: String, json: JsonObject?) {
         val file = File(dir, "$name.json")
         if (json == null) { file.delete(); return }
         dir.mkdirs()

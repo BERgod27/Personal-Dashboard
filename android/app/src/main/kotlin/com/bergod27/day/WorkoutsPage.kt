@@ -117,7 +117,7 @@ fun WorkoutsPage(state: DashboardState, now: LocalDateTime, clock: () -> Instant
     if (exercise != null) LazyPage { width ->
         head()
         exerciseScreen(exercise, width) { opened = null }
-    } else LazyPage(list) { width ->
+    } else LazyPage(state = list) { width ->
         head()
         when (tab) {
             WorkoutTab.WORKOUT -> if (draft != null) liveScreen(draft, log, today, clock, width, training, { finish(draft) }, { picking = Picking(it) }) { dropping = true }

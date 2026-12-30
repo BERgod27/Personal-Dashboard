@@ -117,20 +117,23 @@ fun SharedRow(gap: Dp = 8.dp, lineGap: Dp = gap, content: @Composable () -> Unit
     }
 }
 
-/** Two things at the ends of a line, or the second below the first where there is no room for both. */
+/** Two things at the ends of a line, or the second below the first where there is no room for both. [wraps]: the first takes more lines before that. */
 @Composable
-fun Ends(start: @Composable () -> Unit, end: @Composable () -> Unit, modifier: Modifier = Modifier, centered: Boolean = false, lineGap: Dp = 12.dp) = Layout({ Box { start() }; Box { end() } }, modifier.fillMaxWidth()) { (first, last), constraints ->
+fun Ends(
+    start: @Composable () -> Unit, end: @Composable () -> Unit, modifier: Modifier = Modifier, centered: Boolean = false, wraps: Boolean = false, between: Dp = 12.dp, lineGap: Dp = 12.dp,
+) = Layout({ Box { start() }; Box { end() } }, modifier.fillMaxWidth()) { (first, last), constraints ->
     val width = constraints.maxWidth
-    val gap = 12.dp.roundToPx()
+    val gap = between.roundToPx()
     val lastWidth = last.maxIntrinsicWidth(Constraints.Infinity)
-    val sideBySide = first.maxIntrinsicWidth(Constraints.Infinity) + gap + lastWidth <= width
+    val firstWidth = if (wraps) first.minIntrinsicWidth(Constraints.Infinity) else first.maxIntrinsicWidth(Constraints.Infinity)
+    val sideBySide = firstWidth + gap + lastWidth <= width
     val b = last.measure(Constraints(maxWidth = if (sideBySide) lastWidth else width))
     val a = first.measure(Constraints(maxWidth = if (sideBySide) width - gap - lastWidth else width))
     val below = a.height + lineGap.roundToPx()
     layout(width, if (b.height == 0) a.height else if (sideBySide) maxOf(a.height, b.height) else below + b.height) {
         val high = maxOf(a.height, b.height)
         a.placeRelative(0, if (sideBySide && centered) (high - a.height) / 2 else 0)
-        if (sideBySide) b.placeRelative(width - b.width, if (centered) (high - b.height) / 2 else 0) else b.placeRelative(0, below)
+        if (sideBySide) b.placeRelative(width - b.width, if (centered) (high - b.height) / 2 else 0) else b.placeRelative(if (wraps) width - b.width else 0, below)
     }
 }
 
@@ -161,9 +164,9 @@ fun ConfirmDialog(text: String, button: String, onConfirm: () -> Unit, onCancel:
 }
 
 @Composable
-fun IconButton(icon: Icon, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Tokens.text1, size: Dp = 16.dp) {
+fun IconButton(icon: Icon, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Tokens.text1, size: Dp = 16.dp, enabled: Boolean = true) {
     Box(
-        modifier.size(TOUCH).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        modifier.alpha(if (enabled) 1f else 0.5f).size(TOUCH).clip(CircleShape).clickable(enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Icon(icon, size = size, color = color) }
 }

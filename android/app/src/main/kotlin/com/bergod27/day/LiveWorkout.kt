@@ -199,9 +199,9 @@ private class SetColumns(width: PageWidth) {
     val remove = 28.dp
     val showPrevious = width.all - 32.dp - (number + load + amount + TOUCH + remove + gap * 5) >= 56.dp * width.zoom
 
-    fun RowScope.load(): Modifier = field(load)
-    fun RowScope.amount(): Modifier = field(amount)
-    private fun RowScope.field(wide: Dp) = if (showPrevious) Modifier.width(wide) else Modifier.weight(wide.value)
+    fun Modifier.load(row: RowScope): Modifier = field(row, load)
+    fun Modifier.amount(row: RowScope): Modifier = field(row, amount)
+    private fun Modifier.field(row: RowScope, wide: Dp) = if (showPrevious) width(wide) else with(row) { weight(wide.value) }
 }
 
 @Composable
@@ -247,8 +247,8 @@ private fun SetHeads(load: String, amount: String, columns: SetColumns) = Row(
     head("Set", Modifier.width(columns.number), TextAlign.Center)
     if (columns.showPrevious) head("Previous", Modifier.weight(1f).padding(start = 4.dp), TextAlign.Start)
     with(columns) {
-        head(load, load(), TextAlign.Center)
-        head(amount, amount(), TextAlign.Center)
+        head(load, Modifier.load(this@Row), TextAlign.Center)
+        head(amount, Modifier.amount(this@Row), TextAlign.Center)
     }
     Box(Modifier.width(TOUCH), Alignment.Center) { Icon(Icon.CHECK, size = 14.dp, color = Tokens.text3) }
     Box(Modifier.width(columns.remove))
@@ -272,8 +272,8 @@ private fun SetLine(
         Modifier.weight(1f).height(TOUCH).clip(Tokens.radiusXs).clickable(row.canCopy, "copy last time’s numbers", Role.Button, onClick = onCopy).padding(horizontal = 4.dp), Alignment.CenterStart,
     ) { OneLine(row.previous, Tokens.text3, Type.s13.tabular()) }
     with(columns) {
-        SetField(set.load, row.loadHint, "${if (cardio) "Distance" else "Weight"}, set $number", set.done, ImeAction.Next, load()) { typed -> onChange { it.copy(load = typed) } }
-        SetField(set.amount, row.amountHint, "${if (cardio) "Minutes" else "Reps"}, set $number", set.done, ImeAction.Done, amount()) { typed -> onChange { it.copy(amount = typed) } }
+        SetField(set.load, row.loadHint, "${if (cardio) "Distance" else "Weight"}, set $number", set.done, ImeAction.Next, Modifier.load(this@Row)) { typed -> onChange { it.copy(load = typed) } }
+        SetField(set.amount, row.amountHint, "${if (cardio) "Minutes" else "Reps"}, set $number", set.done, ImeAction.Done, Modifier.amount(this@Row)) { typed -> onChange { it.copy(amount = typed) } }
     }
     Box(
         Modifier.width(TOUCH).height(TOUCH).clip(Tokens.radiusSm).background(if (set.done) Tokens.success else Tokens.fill1).border(1.dp, if (set.done) Tokens.success else Tokens.borderStrong, Tokens.radiusSm)

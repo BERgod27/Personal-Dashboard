@@ -32,8 +32,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -41,13 +39,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -56,7 +60,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.bergod27.day.core.Stat
-import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** From this width on, a turned phone or a tablet, a page puts things side by side. */
 val WIDE = 600.dp
@@ -69,8 +73,8 @@ fun Modifier.page(): Modifier = fillMaxSize().imePadding().verticalScroll(rememb
 @Composable
 fun Modifier.pageRoom(): Modifier = windowInsetsPadding(freeArea).padding(top = 56.dp, bottom = LocalRoomBelow.current).padding(16.dp)
 
-/** How wide the content of a page can be. */
-class PageWidth(val all: Dp, val zoom: Float) {
+/** How wide the content of a page can be, and how [high] the part of it between the bars is. */
+class PageWidth(val all: Dp, val zoom: Float, val high: Dp = 0.dp) {
     val wide: Boolean get() = all >= WIDE
 
     /** As many columns as fit when each is at least [least] wide. A larger font needs wider ones. */
@@ -79,15 +83,19 @@ class PageWidth(val all: Dp, val zoom: Float) {
 
 /** A long page: only the part on screen is there. */
 @Composable
-fun LazyPage(state: LazyListState = rememberLazyListState(), content: LazyListScope.(PageWidth) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+fun LazyPage(
+    modifier: Modifier = Modifier, state: LazyListState = rememberLazyListState(), gap: Dp = 12.dp, content: LazyListScope.(PageWidth) -> Unit,
+) = BoxWithConstraints(modifier.fillMaxSize()) {
     val free = freeArea.asPaddingValues()
     val direction = LocalLayoutDirection.current
     val start = free.calculateStartPadding(direction) + 16.dp
     val end = free.calculateEndPadding(direction) + 16.dp
-    val width = PageWidth(maxWidth - start - end, fontZoom)
+    val top = free.calculateTopPadding() + 56.dp
+    val bottom = free.calculateBottomPadding() + LocalRoomBelow.current
+    val width = PageWidth(maxWidth - start - end, fontZoom, maxHeight - top - bottom)
     LazyColumn(
-        Modifier.fillMaxSize().imePadding(), state, PaddingValues(start, free.calculateTopPadding() + 72.dp, end, free.calculateBottomPadding() + LocalRoomBelow.current + 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxSize().imePadding(), state, PaddingValues(start, top + 16.dp, end, bottom + 16.dp),
+        verticalArrangement = Arrangement.spacedBy(gap),
     ) { content(width) }
 }
 
@@ -109,18 +117,31 @@ fun PageTitle(title: String, about: String) {
 
 /** The tabs of a page, with [room] at each side of a name. They scroll sideways where not all of them fit. */
 @Composable
-fun <T> PageTabs(tabs: List<T>, chosen: T, name: (T) -> String, onChoose: (T) -> Unit, modifier: Modifier = Modifier, room: Dp = 11.dp, mark: @Composable (T) -> Unit = {}) {
-    val scope = rememberCoroutineScope()
-    Row(
-        modifier.glass(Tokens.pill).clip(Tokens.pill).horizontalScroll(rememberScrollState()).padding(4.dp).selectableGroup(),
-        Arrangement.spacedBy(2.dp), Alignment.CenterVertically,
-    ) {
+fun <T> PageTabs(tabs: List<T>, chosen: T, name: (T) -> String, onChoose: (T) -> Unit, modifier: Modifier = Modifier, room: Dp = 11.dp, mark: @Composable (T) -> Unit = {}) =
+    TabStrip(tabs, chosen, name, onChoose, modifier.glass(Tokens.pill).clip(Tokens.pill).padding(vertical = 4.dp), room, 4.dp, 4.dp, mark)
+
+/** The tabs themselves, with room before the first and after the last. A chosen one that is not all in view goes to the front. */
+@Composable
+fun <T> TabStrip(
+    tabs: List<T>, chosen: T, name: (T) -> String, onChoose: (T) -> Unit, modifier: Modifier, room: Dp, before: Dp, after: Dp, mark: @Composable (T) -> Unit = {},
+) {
+    val strip = rememberScrollState()
+    var place by remember { mutableStateOf<IntRange?>(null) }   // of the chosen one
+    val density = LocalDensity.current
+    LaunchedEffect(place) {
+        val tab = place ?: return@LaunchedEffect
+        with(density) {
+            val shown = strip.value..strip.value + strip.viewportSize
+            if (tab.first + before.roundToPx() !in shown || tab.last + (before + after).roundToPx() !in shown) strip.animateScrollTo(tab.first - 16.dp.roundToPx())
+        }
+    }
+    Row(modifier.horizontalScroll(strip).padding(start = before, end = after).selectableGroup(), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
         for (tab in tabs) {
             val here = tab == chosen
-            val place = remember { BringIntoViewRequester() }
             Row(
-                Modifier.bringIntoViewRequester(place).clip(Tokens.pill).background(if (here) Tokens.fill3 else Color.Transparent)
-                    .selectable(here, role = Role.Tab) { onChoose(tab); scope.launch { place.bringIntoView() } }.heightIn(min = TOUCH).padding(horizontal = room),
+                (if (here) Modifier.onPlaced { place = it.positionInParent().x.roundToInt().let { x -> x..x + it.size.width } } else Modifier)
+                    .clip(Tokens.pill).background(if (here) Tokens.fill3 else Color.Transparent).selectable(here, role = Role.Tab) { onChoose(tab) }
+                    .heightIn(min = TOUCH).padding(horizontal = room),
                 Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
             ) {
                 mark(tab)
@@ -130,15 +151,15 @@ fun <T> PageTabs(tabs: List<T>, chosen: T, name: (T) -> String, onChoose: (T) ->
     }
 }
 
-/** The switch inside a card. It scrolls sideways where large letters leave no room for all of it. */
+/** The switch inside a card, with [room] at each side of a name. It scrolls sideways where large letters leave no room for all of it. */
 @Composable
-fun <T> Segments(options: List<T>, chosen: T, name: (T) -> String, onChoose: (T) -> Unit) {
+fun <T> Segments(options: List<T>, chosen: T, name: (T) -> String, room: Dp = 12.dp, onChoose: (T) -> Unit) {
     Row(Modifier.background(Tokens.well, Tokens.pill).clip(Tokens.pill).horizontalScroll(rememberScrollState()).padding(horizontal = 3.dp).selectableGroup(), Arrangement.spacedBy(2.dp)) {
         for (option in options) {
             val here = option == chosen
             // All of the switch's height to tap, 36dp of it to see.
             Box(Modifier.selectable(here, remember { MutableInteractionSource() }, null, role = Role.RadioButton) { onChoose(option) }.heightIn(min = TOUCH), Alignment.Center) {
-                Box(Modifier.clip(Tokens.pill).background(if (here) Tokens.fill3 else Color.Transparent).heightIn(min = 36.dp).padding(horizontal = 12.dp), Alignment.Center) {
+                Box(Modifier.clip(Tokens.pill).background(if (here) Tokens.fill3 else Color.Transparent).heightIn(min = 36.dp).padding(horizontal = room), Alignment.Center) {
                     Text(name(option), color = if (here) Tokens.text1 else Tokens.text2, style = Type.s12.medium(), maxLines = 1, softWrap = false)
                 }
             }
@@ -148,7 +169,7 @@ fun <T> Segments(options: List<T>, chosen: T, name: (T) -> String, onChoose: (T)
 
 /** A part of a page: its title, a few words about it and what belongs at the end of that line, then the cards. */
 @Composable
-fun Section(title: String, note: String = "", modifier: Modifier = Modifier, end: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+fun Section(title: String, modifier: Modifier = Modifier, note: String = "", end: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
         FlowRow(
             Modifier.fillMaxWidth().heightIn(min = 32.dp), Arrangement.spacedBy(12.dp), Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically,

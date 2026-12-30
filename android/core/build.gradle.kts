@@ -26,9 +26,10 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-// The exercise library is the website's own file, so the app always has the same one.
+// The exercise library and the map of the world are the website's own files, so the app always has the same ones.
 tasks.processResources {
     from("../../modules/workouts") { include("exercises.js", "exercise-howto.js") }
+    from("../../modules/news") { include("world.json") }
 }
 
 tasks.test {
