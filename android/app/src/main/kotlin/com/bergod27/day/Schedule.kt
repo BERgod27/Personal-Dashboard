@@ -141,7 +141,10 @@ private fun NowLabel(y: Dp, time: String, onEvent: Boolean, modifier: Modifier) 
     )
 }
 
-/** [length] in minutes decides how much fits; null is an event without a time, above the hours. */
+/**
+ * [length] in minutes decides the layout, and the title gets every line that fits in it; null is an event without a
+ * time, above the hours.
+ */
 @Composable
 private fun EventCard(
     event: DayEvent, modifier: Modifier, length: Int? = null, narrow: Boolean = false, isNow: Boolean = false, onOpen: (DayEvent) -> Unit,
@@ -162,19 +165,19 @@ private fun EventCard(
         .padding(start = 18.dp, end = 8.dp)
 
     val timeText = @Composable { Text(if (narrow) time else time + end, Modifier.clearAndSetSemantics {}, color = quiet, style = TIME, maxLines = 1, softWrap = false) }
-    val title = @Composable { lines: Int ->
+    val title = @Composable { room: Modifier, lines: Int ->
         Text(
-            event.title, Modifier.clearAndSetSemantics {}, color = text, maxLines = lines, overflow = TextOverflow.Ellipsis,
-            style = (if (narrow) Type.s12 else Type.s13).medium().copy(lineHeight = Type.s13.fontSize * 1.35f),
+            event.title, room.clearAndSetSemantics {}, color = text, maxLines = lines, overflow = TextOverflow.Ellipsis,
+            style = (if (narrow) Type.s12.copy(lineHeight = Type.s12.fontSize * 1.3f) else Type.s13.copy(lineHeight = Type.s13.fontSize * 1.35f)).medium(),
         )
     }
 
     when {
-        length != null && length < 45 -> Row(box, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { timeText(); title(1) }
-        length != null && length < 80 -> Column(box, Arrangement.Center) { timeText(); title(1) }
+        length != null && length < 45 -> Row(box, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { timeText(); title(Modifier, 1) }
+        length != null && length < 80 -> Column(box, Arrangement.Center) { timeText(); title(Modifier.weight(1f, fill = false), Int.MAX_VALUE) }
         else -> Column(box.padding(vertical = 6.dp)) {
             timeText()
-            title(if (length == null) 2 else ((length - 80) / 25 + 2).coerceAtMost(6))
+            if (length == null) title(Modifier, 2) else title(Modifier.weight(1f, fill = false), Int.MAX_VALUE)
             if (!narrow && (event.weekly || event.sample || event.source != null)) {
                 FlowRow(Modifier.padding(top = 2.dp).clearAndSetSemantics {}, Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     if (event.weekly) Text("weekly", color = quiet, style = Type.s12)

@@ -6,10 +6,8 @@ class FoundExercise internal constructor(
     /** Knows how to do it; null for an exercise that is not in the library. */
     val library: LibraryExercise?,
 ) {
-    internal val key = nameKey(name)
-
-    /** What a search looks in. */
-    internal val words get() = "$key ${muscle.label} $equipment".lowercase()
+    internal val key = library?.key ?: nameKey(name)
+    internal val words get() = library?.words ?: "$key ${muscle.label}".lowercase()
     internal val tool get() = equipment.takeIf { it.isNotEmpty() && muscle != Muscle.CARDIO }
 
     /** "Chest · Barbell" */
@@ -45,7 +43,7 @@ fun Workouts.search(text: String, muscle: Muscle?, equipment: String?): Exercise
     val query = nameKey(typed)
     val words = query.split(' ')
     val mine = history.filterKeys { Exercises[it] == null }.map { (_, times) -> tidy(times.last().second.name).let { FoundExercise(it, muscle(it), "", times.size, null) } }
-    val matches = (Exercises.all.map { FoundExercise(it.name, it.muscle, it.equipment, history[nameKey(it.name)]?.size ?: 0, it) } + mine)
+    val matches = (Exercises.all.map { FoundExercise(it.name, it.muscle, it.equipment, history[it.key]?.size ?: 0, it) } + mine)
         .filter { found -> (muscle == null || found.muscle == muscle) && found.words.let { all -> words.all { it in all } } }
     val tools = matches.mapNotNull { it.tool }.groupingBy { it }.eachCount().toList().sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first }).map { it.first }
     val only = equipment?.takeIf { it in tools }

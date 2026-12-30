@@ -1,6 +1,7 @@
 package com.bergod27.day
 
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import com.bergod27.day.core.Dashboard
 import com.bergod27.day.core.MEALS
 import com.bergod27.day.core.Meals
@@ -25,6 +27,7 @@ import com.bergod27.day.core.saved
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -90,6 +93,25 @@ class MealsTest : AppTest("2026-12-28T11:42") {
         phone.until { Meals(meals).latest(Measure.WEIGHT, today) == 73.4 }
         tap(button("Medidas"))
         waitFor("Medições")
+    }
+
+    @Test
+    fun `the keyboard leaves the whole field free`() {
+        openMeals(signedIn())
+        swipeUp(400)
+        val box = field("Alimento ou refeição guardada, Pequeno-almoço")
+        box.performClick()
+        val before = box.getBoundsInRoot()
+        assertTrue("$before", before.bottom > 480.dp)
+        keyboard(300)   // of the screen's 780
+        val after = box.getBoundsInRoot()
+        assertTrue("$after", after.bottom < 472.dp && after.bottom - after.top == before.bottom - before.top)
+
+        swipeUp(-490)   // away from the field, and the page stays there when the keyboard goes
+        val top = screen.onNode(hasText("Planeia a semana", substring = true))
+        val place = top.getBoundsInRoot()
+        keyboard(0)
+        assertEquals(place, top.getBoundsInRoot())
     }
 
     @Test

@@ -1,11 +1,13 @@
 package com.bergod27.day
 
 import android.graphics.Bitmap
+import android.view.View
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -22,6 +24,9 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bergod27.day.core.Dashboard
 import com.bergod27.day.core.DashboardState
@@ -60,6 +65,7 @@ abstract class AppTest(time: String) {
     protected var now: LocalDateTime = LocalDateTime.parse(time)
     protected val opened = mutableListOf<String>()   // in the browser
     private lateinit var back: OnBackPressedDispatcher
+    private lateinit var view: View
     protected open val images = Pictures { null }   // a test takes nothing from the internet
 
     @Before
@@ -80,6 +86,7 @@ abstract class AppTest(time: String) {
 
     protected fun open(dashboard: Dashboard) = screen.setContent {
         back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+        view = LocalView.current
         val browser = object : UriHandler { override fun openUri(uri: String) { opened += uri } }
         CompositionLocalProvider(LocalUriHandler provides browser, LocalPictures provides images) { DayTheme { DayScreen(dashboard) { now.atZone(ZoneId.systemDefault()).toInstant() } } }
     }
@@ -96,6 +103,13 @@ abstract class AppTest(time: String) {
 
     /** The phone's own Back. */
     protected fun goBack() = screen.runOnUiThread { back.onBackPressed() }
+
+    /** The phone's keyboard comes up, [dp] high. Only its room, because there are no keys in a test. */
+    protected fun keyboard(dp: Int) {
+        val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, (dp * view.resources.displayMetrics.density).toInt())).build()
+        screen.runOnUiThread { ViewCompat.dispatchApplyWindowInsets(view, insets) }
+        screen.waitForIdle()
+    }
 
     protected fun waitFor(text: String, gone: Boolean = false) =
         screen.waitUntil(10_000) { screen.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isEmpty() == gone }

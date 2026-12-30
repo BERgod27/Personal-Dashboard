@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -48,11 +50,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.requireDensity
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
+import androidx.compose.ui.relocation.bringIntoView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -70,6 +84,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.bergod27.day.core.Category
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 /** The smallest thing a finger should have to hit. */
 val TOUCH = 44.dp
@@ -321,7 +338,7 @@ fun ValueInput(
     }
     val focus = LocalFocusManager.current
     BasicTextField(
-        field.state, modifier.semantics { contentDescription = label }, inputTransformation = { if (!fits(asCharSequence())) revertAllChanges() },
+        field.state, modifier.semantics { contentDescription = label } then RoomToType(WindowInsets.ime), inputTransformation = { if (!fits(asCharSequence())) revertAllChanges() },
         textStyle = style.copy(color = Tokens.text1, textAlign = if (centered) TextAlign.Center else TextAlign.Start),
         keyboardOptions = keyboard, onKeyboardAction = if (keyboard.imeAction == ImeAction.Done) KeyboardActionHandler { focus.clearFocus() } else null,
         lineLimits = if (lines == 1) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(lines),
@@ -371,7 +388,7 @@ fun BareInput(
 ) {
     val style = Type.s14.copy(color = Tokens.text1)
     val cursor = SolidColor(Tokens.accent)
-    val named = modifier.semantics { contentDescription = label }
+    val named = modifier.semantics { contentDescription = label } then RoomToType(WindowInsets.ime)
     val decorator = TextFieldDecorator { field ->
         Box(inner, contentAlignment = if (lines == 1) Alignment.CenterStart else Alignment.TopStart) {
             if (state.text.isEmpty()) {
@@ -391,5 +408,41 @@ fun BareInput(
             lineLimits = if (lines == 1) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(lines, most),
             interactionSource = touches, cursorBrush = cursor, decorator = decorator,
         )
+    }
+}
+
+/** The page keeps the line that is typed in clear of the keyboard. This adds the box around it, and looks again while the keyboard comes up. */
+private data class RoomToType(private val keyboard: WindowInsets) : ModifierNodeElement<RoomToTypeNode>() {
+    override fun create() = RoomToTypeNode(keyboard)
+    override fun update(node: RoomToTypeNode) { node.keyboard = keyboard }
+    override fun InspectorInfo.inspectableProperties() { name = "roomToType" }
+}
+
+private class RoomToTypeNode(var keyboard: WindowInsets) : Modifier.Node(), BringIntoViewModifierNode, FocusEventModifierNode {
+    private var focused = false
+    private var look: Job? = null
+
+    override fun onFocusEvent(focusState: FocusState) {
+        focused = focusState.hasFocus
+        if (!focused) look?.cancel()
+    }
+
+    override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
+        val room = {
+            boundsProvider()?.takeIf { isAttached && childCoordinates.isAttached }?.let { line ->
+                val around = with(requireDensity()) { 24.dp.toPx() }
+                Rect(requireLayoutCoordinates().localPositionOf(childCoordinates, line.topLeft - Offset(0f, around)), Size(line.width, line.height + 2 * around))
+            }
+        }
+        look?.cancel()
+        if (!focused) return bringIntoView(room)
+        look = coroutineScope.launch {
+            var height = -1
+            snapshotFlow { keyboard.getBottom(requireDensity()) }.collectLatest {
+                val rises = it > height   // on its way down the page stays where it was scrolled to
+                height = it
+                if (rises) bringIntoView(room)
+            }
+        }
     }
 }

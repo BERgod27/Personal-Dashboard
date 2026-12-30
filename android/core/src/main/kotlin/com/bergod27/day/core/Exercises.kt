@@ -26,6 +26,11 @@ class LibraryExercise internal constructor(
     val name: String, val muscle: Muscle, val equipment: String, private val helpers: List<Muscle>,
     internal val popular: Boolean, private val id: String?,
 ) {
+    internal val key = nameKey(name)
+
+    /** What a search looks in. */
+    internal val words = "$key ${muscle.label} $equipment".lowercase()
+
     /** How strongly to colour each muscle on a drawing, from 1 to 4: the main one most, the ones that help lighter. */
     val levels: Map<Muscle, Int> get() = helpers.associateWith { 2 } + (muscle to 4)
     val sides: List<Side> get() = Side.entries.filter { side -> levels.keys.any { it.side == side } }
@@ -64,12 +69,13 @@ object Exercises {
             val (id, helpers) = (details[nameKey(name)] as? JsonArray)?.map { it.content } ?: listOf(null, "")
             add(name, muscle, equipment, helpers.orEmpty(), id, popular = true)
         }
-        for ((name, muscle, equipment, helpers, id) in dataset.rows("list")) if (nameKey(name) !in byName) add(name, muscle, equipment, helpers, id, popular = false)
+        for ((name, muscle, equipment, helpers, id) in dataset.rows("list")) add(name, muscle, equipment, helpers, id, popular = false)
     }
 
     private fun add(name: String, muscle: String, equipment: String, helpers: String, id: String?, popular: Boolean) {
         val main = Muscle.of(muscle) ?: return
-        byName[nameKey(name)] = LibraryExercise(name, main, equipment, helpers.split(' ').mapNotNull(Muscle::of) - main, popular, id)
+        val exercise = LibraryExercise(name, main, equipment, helpers.split(' ').mapNotNull(Muscle::of) - main, popular, id)
+        byName.putIfAbsent(exercise.key, exercise)
     }
 
     val templates: List<Template> = gym.getValue("templates").jsonArray.map { template ->

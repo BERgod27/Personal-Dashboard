@@ -2,21 +2,31 @@
 
 A native app in Kotlin and Jetpack Compose. It uses the same account, server and data as the website, so a change on the phone shows up on the computer and the other way around.
 
-<img src="../docs/screenshots/android.png" alt="The Today screen: schedule on the left, nutrition and notes on the right" width="520">
+<img src="../docs/screenshots/android.png" alt="Today, Uni, Workouts, Refeições and News on a phone" width="100%">
 
-**Today is native:** sign-in, the day's schedule, tasks, quick add in English and Portuguese, nutrition with one-tap water, notes, and creating or editing items. The other tabs open the website for now.
+**All five pages are native,** with the website's words, numbers and rules:
 
-- **Works offline.** Everything is saved on the phone first and sent when the server answers, even if the app is closed by then. If another device changed the same data meanwhile, the two versions are merged item by item.
+- **Today:** the day's schedule, tasks, quick add in English and Portuguese, nutrition with one-tap water, notes, and creating or editing items.
+- **Uni:** timetable, exams, deadlines, course units and fees. Moodle, SIGARRA or a typed timetable can be set up in the app.
+- **Workouts:** logging sets with a rest timer that vibrates, routines and templates, history, progress, and the CSV and backup files.
+- **Refeições:** the day, the week's plan with its shopping list, foods and saved meals, body and goals.
+- **News:** top stories, topics, sources, search and the globe. An article opens in the browser.
+
+The Ask tutor, and Data and backup, are still only on the website.
+
+- **Works offline.** Everything is saved on the phone first and sent when the server answers, even if the app is closed by then. If another device changed the same data meanwhile, the two versions are merged item by item. The last timetable and news stay readable.
 - **Same look.** Colours, type sizes and spacing are those of `css/tokens.css`, in `Theme.kt`. The bars blur the page behind them from Android 12 on.
-- Android 8 or later. The app asks for no permissions; it only uses the internet connection.
+- Android 8 or later. The app never asks for a permission: it uses the internet connection, and vibrates when a rest is over.
 
 ## How it is put together
 
 | | |
 |---|---|
-| `core/` | Plain Kotlin without Android: the planner, quick add, meals, the merge, the server's API and saving (`Dashboard.kt`). Documents stay JSON trees, so fields this app doesn't know survive an edit. |
-| `app/` | The screens. `DayScreen.kt` is the frame, `TodayPage.kt` the page, `Schedule.kt` the hours, `ItemEditor.kt` the dialogs. |
-| `tools/web-fixtures.mjs` | Runs the website's own code and writes down its answers, which the tests compare with. |
+| `core/` | Plain Kotlin without Android: what each page shows and what a tap changes. `Dashboard.kt` holds the account's data, saves it and talks to the server (`Api.kt`, `Merge.kt`). Documents stay JSON trees, so fields this app doesn't know survive an edit. |
+| `app/` | The screens. `DayScreen.kt` is the frame with the tabs; `TodayPage.kt`, `UniPage.kt`, `WorkoutsPage.kt`, `MealsPage.kt` and `NewsPage.kt` are the pages; `Components.kt`, `Fields.kt` and `Pages.kt` are the parts they share. |
+| `tools/web-fixtures.mjs` | Runs the website's own code (one file per page in `tools/fixtures/`) and writes down its answers, which the tests compare with. |
+
+The exercise library and the globe's map are the website's own files, copied in when the app is built. The list of foods is written by `web-fixtures.mjs`.
 
 ## Build and try it
 
@@ -35,8 +45,8 @@ A debug build talks to a server on your own computer (`http://10.0.2.2:8080`, wh
 ```
 
 - They start the real server from `server/`, so run `npm install` there first (Node 22.13+). Without it those tests are skipped.
-- The app's tests sign in, plan a day and check it on a second device. They need no phone, and leave pictures of the Today page in `app/build/screens/`.
-- After a change to the website's quick add, planner, meals or schedule code, run `node android/tools/web-fixtures.mjs` from the repo root and then the tests. They fail where the app now differs.
+- The app's tests use every page by touch, against that server, and check the result on a second device. They need no phone, and leave pictures of the screens in `app/build/screens/`.
+- After a change to the website's quick add, schedule, uni, workouts, meals or news code, run `node android/tools/web-fixtures.mjs` from the repo root and then the tests. They fail where the app now differs.
 
 ## Release
 
