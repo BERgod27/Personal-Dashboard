@@ -21,3 +21,6 @@ modules/uni/schedule.csv
 **/*.sqlite-*
 **/node_modules
 **/.DS_Store
+
+# The phone app: the server does not need it, and its folder can hold the key it is signed with.
+android

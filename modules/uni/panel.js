@@ -289,7 +289,7 @@ function profileCard(data, now, ctx) {
   const weekEnd = addDays(now, 7);
   const dueSoon = (data.deadlines || []).filter((d) => { const t = new Date(d.due); return t >= now && t <= weekEnd; }).length;
   const nextExam = (data.exams || []).map((x) => ({ ...x, _s: new Date(x.start) })).filter((x) => new Date(x.end) > now).sort((a, b) => a._s - b._s)[0];
-  const examDays = nextExam ? Math.max(0, Math.ceil((fromKey(dayKey(nextExam._s)) - fromKey(dayKey(now))) / 864e5)) : null;
+  const examDays = nextExam ? Math.max(0, Math.round((fromKey(dayKey(nextExam._s)) - fromKey(dayKey(now))) / 864e5)) : null;
 
   const sources = Object.keys(data.sources || {});
   const synced = data.generated_at ? new Date(data.generated_at) : null;
@@ -397,7 +397,7 @@ function timetable(now, ctx, state) {
 
 function examCard(x, now, ctx) {
   const s = new Date(x.start), e = new Date(x.end);
-  const days = Math.ceil((fromKey(dayKey(s)) - fromKey(dayKey(now))) / 864e5);
+  const days = Math.round((fromKey(dayKey(s)) - fromKey(dayKey(now))) / 864e5);
   const count = now >= s ? "now" : days <= 0 ? relDue(s, now) : days === 1 ? "tomorrow" : `in ${days} days`;
   const meta = [x.all_day ? "Time not set yet" : `${fmtTime(s)}–${fmtTime(e)}`, (x.rooms || []).length ? `Rooms ${x.rooms.join(", ")}` : ""].filter(Boolean).join(" · ");
   const season = SEASONS[x.season] || x.season_name;

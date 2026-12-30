@@ -1,0 +1,12 @@
+build/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+local.properties
+
+# The signing key is private and this repository is public.
+release.properties
+*.p12
+*.jks
+*.keystore
