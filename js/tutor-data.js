@@ -22,7 +22,8 @@
     return W ? W.normalize(saved && JSON.parse(JSON.stringify(saved))) : saved || { version: 1, unit: 'kg', sessions: [] };
   }
   function saveWorkouts(w) { Store.update(function (d) { d.modules.workout = w; }); }
-  function sameSet(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  // The Workouts page rewrites a day's sets when he edits it, and then no minutes are 0 minutes.
+  function sameSet(a, b) { return ['reps', 'weight', 'km', 'min'].every(function (k) { return (a[k] || 0) === (b[k] || 0); }); }
 
   // Sets go into that day's workout, or start one.
   function addSets(date, name, sets) {
@@ -113,7 +114,10 @@
   var UNDO = {
     food: function (d, u) { meals().removeLogged(d.date, u.ids); },
     water: function (d) { meals().addWater(-d.ml, d.date); },
-    weight: function (d, u) { meals().setWeight(u.before, d.date); },
+    weight: function (d, u) {
+      var now = meals().setWeight(u.before, d.date);
+      if (Math.abs(now - d.kg) >= 0.1) meals().setWeight(now, d.date); // he has corrected it since: that one stays
+    },
     sets: function (d, u) { takeSets(u); },
     cardio: function (d, u) { takeSets(u); },
     task: function (d, u) { removeFrom('tasks', u.id); },

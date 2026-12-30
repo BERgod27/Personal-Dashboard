@@ -196,6 +196,22 @@ test('everything it saves shows up in the app, and Undo puts back what was there
   assert.deepEqual(app.saved(), before);
 });
 
+test('Undo still does the right thing after he has changed the day himself', () => {
+  const app = open(TUESDAY, TASKS), m = app.PDModules.meals;
+  const save = (text, call) => app.TutorData.apply(app.told(text, [call]).entries[0]);
+  const run = save('ran 5 km', ['log_cardio', { activity: 'run', km: 5 }]), pullUps = save('pull ups 1x8', ['log_sets', { exercise: 'pull ups', sets: 1, reps: 8 }]);
+  const weight = save('78 kg today', ['log_weight', { kg: 78 }]);
+  // The Workouts page writes the sets its own way, and the weight was a typo.
+  app.Store.update((d) => {
+    const s = d.modules.workout.sessions[0];
+    s.exercises = [{ name: 'Squat', sets: [{ reps: 5, weight: 90 }] }, { name: run.data.exercise, sets: [{ km: 5, min: 0 }] }, { name: pullUps.data.exercise, sets: [{ reps: 8, weight: 0 }] }];
+  });
+  m.setWeight(76, '2027-02-16');
+  [run, pullUps, weight].forEach((e) => app.TutorData.undo(e));
+  assert.deepEqual(plain(app.Store.get().modules.workout.sessions.map((s) => s.exercises.map((x) => x.name))), [['Squat']]);
+  assert.equal(m.summary('2027-02-16').body.weight, 76);
+});
+
 test('questions are answered from what is saved', () => {
   const app = open(TUESDAY, TASKS), ask = (text, what, day) => plain(app.TutorData.answer(app.told(text, [['look_up', { what, ...(day && { day }) }]]).show));
   for (const [text, calls] of [
