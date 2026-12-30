@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicSecureTextField
@@ -32,7 +33,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -40,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -128,6 +133,9 @@ fun Panel(title: String, modifier: Modifier = Modifier, meta: @Composable () -> 
     }
 }
 
+/** Opens a link in the browser, or does nothing on a phone without one. */
+fun UriHandler.open(link: String) = try { openUri(link) } catch (_: IllegalArgumentException) {}
+
 @Composable
 fun MetaText(text: String) = Text(text, color = Tokens.text2, style = Type.s13.tabular())
 
@@ -153,6 +161,34 @@ fun Menu(open: Boolean, onClose: () -> Unit, modifier: Modifier = Modifier, cont
     open, onClose, modifier, shape = RoundedCornerShape(16.dp), containerColor = Tokens.surface2, border = BorderStroke(1.dp, Tokens.borderStrong), content = content,
 )
 
+/** One line that opens to show more. */
+@Composable
+fun Disclosure(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth().clip(Tokens.radiusSm).background(Tokens.fill1)) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "close" else "open", role = Role.Button) { open = !open }.heightIn(min = TOUCH).padding(horizontal = 12.dp, vertical = 8.dp),
+            Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+        ) {
+            Icon(if (open) Icon.DOWN else Icon.FORWARD, size = 14.dp, color = Tokens.iconMuted)
+            Text(title, color = Tokens.text2, style = Type.s13)
+        }
+        if (open) Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), Arrangement.spacedBy(10.dp), content = content)
+    }
+}
+
+/** A checkbox with its text, all of it to tap. */
+@Composable
+fun CheckRow(text: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().clip(Tokens.radiusXs).toggleable(checked, role = Role.Checkbox, onValueChange = onChange).heightIn(min = TOUCH),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+        Checkbox(checked)
+        Text(text)
+    }
+}
+
 /** A box that looks like an input. [focused] lights its edge. */
 fun Modifier.fieldBox(focused: Boolean = false): Modifier = fillMaxWidth().clip(Tokens.radiusSm).background(Tokens.inputBg)
     .border(1.dp, if (focused) Tokens.bright else Tokens.borderInput, Tokens.radiusSm)
@@ -164,6 +200,7 @@ fun TextInput(
     label: String,
     modifier: Modifier = Modifier,
     showLabel: Boolean = true,
+    note: String = "",
     placeholder: String = "",
     lines: Int = 1,
     keyboard: KeyboardOptions = KeyboardOptions.Default,
@@ -174,7 +211,10 @@ fun TextInput(
     val touches = remember { MutableInteractionSource() }
     val focused by touches.collectIsFocusedAsState()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (showLabel) FieldLabel(label)
+        if (showLabel) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            FieldLabel(label)
+            if (note.isNotEmpty()) Text(note, color = Tokens.text3, style = Type.s13)
+        }
         BareInput(
             state, label, modifier.fieldBox(focused), placeholder, lines, keyboard, onAction, secret, enabled, touches,
             Modifier.heightIn(min = TOUCH).padding(horizontal = 10.dp, vertical = 10.dp),

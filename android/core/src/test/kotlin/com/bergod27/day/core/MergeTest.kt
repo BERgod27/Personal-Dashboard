@@ -1,8 +1,8 @@
 package com.bergod27.day.core
 
-import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.serialization.json.Json
 
 class MergeTest {
     private fun merged(base: String, mine: String, theirs: String) =

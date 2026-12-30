@@ -1,5 +1,6 @@
 package com.bergod27.day
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,14 +16,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -33,6 +33,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +49,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -62,9 +63,10 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.bergod27.day.core.Dashboard
 import com.bergod27.day.core.DashboardState
 import com.bergod27.day.core.SyncStatus
+import com.bergod27.day.core.UniConnections
+import java.time.LocalDateTime
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.time.LocalDateTime
 
 /** The whole app: sign-in, or the page between the top bar and the tab bar. */
 @Composable
@@ -77,18 +79,29 @@ fun DayScreen(dashboard: Dashboard, clock: () -> LocalDateTime = LocalDateTime::
     if (!state.opened) return
     if (!state.signedIn) return SignInScreen(dashboard, state.username)
 
-    val openWebsite = rememberWebsite()
+    var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
+    BackHandler(tab != Tab.TODAY) { tab = Tab.TODAY }
+    val kept = rememberSaveableStateHolder()   // where each page was scrolled to, and what was open on it
+    val now = rememberNow(clock)
     val page = rememberGraphicsLayer()
+    var connecting by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().recordedIn(page), Alignment.Center) {
-            if (state.loaded) TodayPage(state, rememberNow(clock), dashboard::edit, openWebsite) else FirstLoad(state.sync)
+            if (!state.loaded) FirstLoad(state.sync) else kept.SaveableStateProvider(tab) {
+                when (tab) {
+                    Tab.TODAY -> TodayPage(state, now, dashboard::edit, openMeals = { tab = Tab.MEALS })
+                    Tab.UNI -> UniPage(state, now, onConnect = { connecting = true })
+                    else -> {}
+                }
+            }
         }
-        TopBar(dashboard, state, openWebsite, Modifier.frosted(page))
+        TopBar(dashboard, state, { connecting = true }, Modifier.frosted(page))
         Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
             state.notice?.let { Notice(it, dashboard::noticeShown) }
-            FontScaleAtMost(1f) { TabBar(openWebsite, page) }
+            FontScaleAtMost(1f) { TabBar(tab, { tab = it }, page) }
         }
     }
+    if (connecting) ConnectionsDialog(remember(dashboard) { UniConnections(dashboard) }) { connecting = false }
 }
 
 @Composable
@@ -114,17 +127,8 @@ private fun rememberNow(clock: () -> LocalDateTime): LocalDateTime {
     return now
 }
 
-/** Opens a page of the website: "uni", "meals" and so on. */
 @Composable
-private fun rememberWebsite(): (String) -> Unit {
-    val links = LocalUriHandler.current
-    return remember(links) {
-        { page -> try { links.openUri("${BuildConfig.SERVER}/#$page") } catch (_: IllegalArgumentException) { /* a phone without a browser */ } }
-    }
-}
-
-@Composable
-private fun TopBar(dashboard: Dashboard, state: DashboardState, openWebsite: (String) -> Unit, modifier: Modifier) {
+private fun TopBar(dashboard: Dashboard, state: DashboardState, onConnect: () -> Unit, modifier: Modifier) {
     Row(
         modifier.fillMaxWidth()
             .drawBehind { drawLine(Tokens.glassBorder, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
@@ -133,7 +137,7 @@ private fun TopBar(dashboard: Dashboard, state: DashboardState, openWebsite: (St
     ) {
         Brand(Modifier.weight(1f))
         SyncDot(state.sync, Modifier.semantics { contentDescription = state.sync.label; liveRegion = LiveRegionMode.Polite })
-        AccountMenu(dashboard, state, openWebsite)
+        AccountMenu(dashboard, state, onConnect)
     }
 }
 
@@ -153,11 +157,12 @@ private fun SyncDot(sync: SyncStatus, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun AccountMenu(dashboard: Dashboard, state: DashboardState, openWebsite: (String) -> Unit) {
+private fun AccountMenu(dashboard: Dashboard, state: DashboardState, onConnect: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<SignOutQuestion?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val links = LocalUriHandler.current
 
     fun signOut(everywhere: Boolean, discard: Boolean = false) {
         problem = null
@@ -180,7 +185,8 @@ private fun AccountMenu(dashboard: Dashboard, state: DashboardState, openWebsite
                     Text(state.sync.label, color = Tokens.text3, style = Type.s12)
                 }
                 HorizontalDivider(Modifier.padding(bottom = 4.dp), color = Tokens.border)
-                MenuItem(Icon.WEBSITE, "Open the website") { open = false; openWebsite("today") }
+                MenuItem(Icon.UNI, "Uni connections") { open = false; onConnect() }
+                MenuItem(Icon.WEBSITE, "Open the website") { open = false; links.open(BuildConfig.SERVER) }
                 MenuItem(Icon.SIGN_OUT, "Sign out") { open = false; signOut(everywhere = false) }
                 MenuItem(Icon.DEVICES, "Sign out on all devices", Tokens.danger) { open = false; asking = SignOutQuestion.EVERYWHERE }
                 HorizontalDivider(Modifier.padding(top = 4.dp), color = Tokens.border)
@@ -243,13 +249,8 @@ private fun Notice(text: String, onShown: () -> Unit) {
     )
 }
 
-/** Only Today is in the app so far; the other sections open on the website. */
-private enum class Section(val label: String, val icon: Icon, val page: String?) {
-    TODAY("Today", Icon.TODAY, null),
-    UNI("Uni", Icon.UNI, "uni"),
-    WORKOUTS("Workouts", Icon.WORKOUTS, "workouts"),
-    MEALS("Refeições", Icon.MEALS, "meals"),
-    NEWS("News", Icon.NEWS, "news"),
+private enum class Tab(val label: String, val icon: Icon) {
+    TODAY("Today", Icon.TODAY), UNI("Uni", Icon.UNI), WORKOUTS("Workouts", Icon.WORKOUTS), MEALS("Refeições", Icon.MEALS), NEWS("News", Icon.NEWS)
 }
 
 /** The screen without the phone's own bars and without the camera's hole, which is at the side when the phone is turned. */
@@ -259,7 +260,7 @@ val freeArea: WindowInsets @Composable get() = WindowInsets.systemBars.union(Win
 val TAB_BAR_ROOM = 72.dp
 
 @Composable
-private fun TabBar(openWebsite: (String) -> Unit, page: GraphicsLayer) {
+private fun TabBar(chosen: Tab, onChoose: (Tab) -> Unit, page: GraphicsLayer) {
     val shape = RoundedCornerShape(30.dp)
     Row(
         // 12dp from the edges, or as much as the phone's own navigation needs.
@@ -267,23 +268,16 @@ private fun TabBar(openWebsite: (String) -> Unit, page: GraphicsLayer) {
             .frosted(page, shape).border(1.dp, Tokens.glassBorder, shape).padding(4.dp),
         Arrangement.spacedBy(2.dp),
     ) {
-        for (section in Section.entries) {
-            val here = section.page == null
+        for (tab in Tab.entries) {
+            val here = tab == chosen
+            val color = if (here) Tokens.text1 else Tokens.text2
             Column(
                 Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(26.dp)).background(if (here) Tokens.fill3 else Color.Transparent)
-                    .clickable(enabled = !here, role = Role.Tab) { section.page?.let(openWebsite) }
-                    .semantics(mergeDescendants = true) {
-                        selected = here
-                        if (!here) contentDescription = "${section.label}, opens the website"
-                    },
+                    .selectable(here, role = Role.Tab) { onChoose(tab) },
                 Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
             ) {
-                val color = if (here) Tokens.text1 else Tokens.text2
-                Box {
-                    Icon(section.icon, size = 20.dp, color = color)
-                    if (!here) Icon(Icon.WEBSITE, Modifier.align(Alignment.TopEnd).offset(x = 11.dp, y = (-1).dp), 9.dp, Tokens.iconMuted, 1.dp)
-                }
-                Text(section.label, color = color, style = Type.s12.medium(), maxLines = 1, softWrap = false)
+                Icon(tab.icon, size = 20.dp, color = color)
+                Text(tab.label, color = color, style = Type.s12.medium(), maxLines = 1, softWrap = false)
             }
         }
     }

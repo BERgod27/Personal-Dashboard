@@ -17,6 +17,7 @@ internal val EMPTY = JsonObject(emptyMap())
 
 internal fun JsonObject.obj(key: String): JsonObject? = get(key) as? JsonObject
 internal fun JsonObject.objects(key: String): List<JsonObject> = (get(key) as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+internal fun JsonObject.strings(key: String): List<String> = (get(key) as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
 internal fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
 internal fun JsonObject.flag(key: String): Boolean = (get(key) as? JsonPrimitive)?.booleanOrNull == true
 internal fun JsonObject.int(key: String): Int? = text(key)?.toIntOrNull()

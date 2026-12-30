@@ -1,11 +1,11 @@
 package com.bergod27.day.core
 
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import java.time.LocalDate
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.pow
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 // The part of the meals document ("pd.meals.v1") that Today shows. The web app's
 // modules/meals/meals.js owns the format; the sums here follow it (WebParityTest).

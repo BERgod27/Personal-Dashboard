@@ -3,11 +3,11 @@ package com.bergod27.day
 import android.app.Application
 import com.bergod27.day.core.Api
 import com.bergod27.day.core.Dashboard
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import java.io.File
 
 class DayApp : Application() {
     /** Lives as long as the app, so a save goes on when the screen is closed. */

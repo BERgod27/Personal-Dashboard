@@ -1,5 +1,16 @@
 package com.bergod27.day.core
 
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,17 +26,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.io.File
-import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
 
 const val PLANNER = "personal-dashboard.v1"
 const val MEALS = "pd.meals.v1"
@@ -40,6 +40,9 @@ internal class Doc(val value: JsonObject?, val server: JsonObject?, val version:
 /** [token] is null after the server ended the session; the data stays until the next sign-in. */
 internal class Session(val username: String, val token: String?)
 
+/** Something that could not be done, with the reason in words for the screen. */
+class Failure(message: String) : Exception(message)
+
 class DashboardState internal constructor(
     /** False until the copy on this phone has been read. */
     val opened: Boolean = false,
@@ -48,6 +51,8 @@ class DashboardState internal constructor(
     internal val session: Session? = null,
     internal val docs: Map<String, Doc> = emptyMap(),
     val uni: JsonObject? = null,
+    /** The server has no uni data either: nothing is connected yet. */
+    val uniMissing: Boolean = false,
     val sync: SyncStatus = SyncStatus.SAVED,
     /** A message to show once; [Dashboard.noticeShown] clears it. */
     val notice: String? = null,
@@ -62,8 +67,8 @@ class DashboardState internal constructor(
 
     internal fun copy(
         opened: Boolean = this.opened, loaded: Boolean = this.loaded, session: Session? = this.session, docs: Map<String, Doc> = this.docs,
-        uni: JsonObject? = this.uni, sync: SyncStatus = this.sync, notice: String? = this.notice,
-    ) = DashboardState(opened, loaded, session, docs, uni, sync, notice)
+        uni: JsonObject? = this.uni, uniMissing: Boolean = this.uniMissing, sync: SyncStatus = this.sync, notice: String? = this.notice,
+    ) = DashboardState(opened, loaded, session, docs, uni, uniMissing, sync, notice)
 }
 
 /**
@@ -213,10 +218,24 @@ class Dashboard(
         } catch (e: Refused) {
             current.update { it.copy(sync = if (it.unsent) SyncStatus.ERROR else SyncStatus.OFFLINE) }
         } catch (e: SignedOut) {
-            current.update { it.copy(session = Session(it.username.orEmpty(), null)) }
+            endSession()
         }
         store()
     }
+
+    private fun endSession() = current.update { it.copy(session = Session(it.username.orEmpty(), null)) }
+
+    /** Something other than the documents. It is finished even if the screen that asked is gone; [orElse] is for a refusal without a reason. */
+    internal suspend fun ask(method: String, path: String, body: JsonObject? = null, orElse: String): JsonObject = scope.async {
+        val token = current.value.session?.token
+        val reply = try {
+            api.call(method, path, token, body)
+        } catch (e: IOException) {
+            return@async Result.failure(Failure("The server could not be reached. Check your connection and try again."))
+        }
+        if (reply.status == 401 && current.value.session?.token == token) { endSession(); store() }
+        if (reply.status == 200 && reply.json != null) Result.success(reply.json) else Result.failure(Failure(reply.json?.text("error") ?: orElse))
+    }.await().getOrThrow()
 
     private suspend fun pull(token: String) {
         val reply = api.call("GET", "/api/state", token)
@@ -272,11 +291,13 @@ class Dashboard(
     private fun problem(reply: Api.Reply): Exception =
         if (reply.status == 401) SignedOut() else Refused(reply.json?.text("error") ?: "HTTP ${reply.status}")
 
+    internal fun showUni(uni: JsonObject?) = current.update { it.copy(uni = uni, uniMissing = uni == null) }
+
     /** Shows the last synced uni data, then has the server refresh it if it is over an hour old. */
     private suspend fun refreshUni() {
         val token = current.value.session?.token ?: return
         if (uniAsked?.let { it.elapsedNow() < 5.minutes } == true) return   // opened again right away
-        fun show(uni: JsonObject?) = current.update { if (it.session?.token == token) it.copy(uni = uni) else it }
+        fun show(uni: JsonObject?) { if (current.value.session?.token == token) showUni(uni) }
         try {
             val saved = api.call("GET", "/api/uni", token)
             if (saved.status == 200) show(saved.json) else if (saved.status == 404) show(null)
@@ -284,7 +305,7 @@ class Dashboard(
             if (fresh.status == 200) fresh.json?.obj("data")?.let(::show)
             uniAsked = TimeSource.Monotonic.markNow()
             if (fresh.json?.flag("forgotPassword") == true) {
-                current.update { it.copy(notice = "The SIGARRA sign-in failed, so your saved password was removed. Type it again on the website, in Account, Uni connections.") }
+                current.update { it.copy(notice = "The SIGARRA sign-in failed, so your saved password was removed. Type it again in Account, Uni connections.") }
             }
         } catch (e: IOException) {
             // Offline: the copy on this phone stays on screen.

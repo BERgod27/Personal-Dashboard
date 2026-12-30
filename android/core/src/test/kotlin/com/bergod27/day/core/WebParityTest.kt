@@ -1,10 +1,10 @@
 package com.bergod27.day.core
 
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 
 /** The same input must give the same day on the phone and on the website (tools/web-fixtures.mjs). */
 class WebParityTest {

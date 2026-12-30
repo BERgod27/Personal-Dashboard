@@ -28,6 +28,17 @@ class RealServer(private val dir: File) {
         check(api().call("POST", "/api/signup", body = JsonObject(account)).status in 200..299)
     }
 
+    /** Uni data, sent like server/tools/local-sync.mjs does with its [key]. */
+    suspend fun push(key: String, data: JsonObject) {
+        val http = java.net.URI("http://127.0.0.1:$port/api/uni/push").toURL().openConnection() as java.net.HttpURLConnection
+        http.requestMethod = "POST"
+        http.doOutput = true
+        http.setRequestProperty("Authorization", "Bearer $key")
+        http.setRequestProperty("Content-Type", "application/json")
+        http.outputStream.use { it.write(JsonObject(mapOf("user" to json(USER), "data" to data)).toString().toByteArray()) }
+        check(http.responseCode == 200) { http.errorStream.reader().readText() }
+    }
+
     fun stop() {
         process?.destroy()
         process?.waitFor(5, TimeUnit.SECONDS)

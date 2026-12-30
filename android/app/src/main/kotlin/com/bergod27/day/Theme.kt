@@ -90,9 +90,14 @@ object Tokens {
 
     val success = Color(0xFF6CB88F)
     val warning = Color(0xFFD6B36A)
+    val warningBorder = Color(214, 179, 106, 77)
     val danger = Color(0xFFF08C84)
+    val dangerBorder = Color(240, 140, 132, 77)
     val dangerSoft = Color(240, 140, 132, 31)
     val dangerFill = Color(0xFFB5524B)
+
+    /** One for each course on the Uni page, for dots and thin bars. */
+    val courses = listOf(0xFF7F95BD, 0xFF74A28A, 0xFFC09D63, 0xFFC38772, 0xFFA78CBB, 0xFF6FA5A8, 0xFF8E91C8, 0xFFBB8197).map(::Color)
 
     val radiusXs = RoundedCornerShape(6.dp)
     val radiusSm = RoundedCornerShape(12.dp)
@@ -142,8 +147,8 @@ fun TextStyle.semibold() = copy(fontWeight = FontWeight.SemiBold)
 /** Digits of one width, so times line up and counts don't jump. */
 fun TextStyle.tabular() = copy(fontFeatureSettings = "tnum")
 
-fun Modifier.glass(shape: Shape = Tokens.radius, fill: Color = Tokens.glass): Modifier =
-    background(fill, shape).border(1.dp, Tokens.glassBorder, shape)
+fun Modifier.glass(shape: Shape = Tokens.radius, fill: Color = Tokens.glass, border: Color = Tokens.glassBorder): Modifier =
+    background(fill, shape).border(1.dp, border, shape)
 
 /** Keeps a live picture of the page in [layer], for the bars over it. */
 fun Modifier.recordedIn(layer: GraphicsLayer): Modifier = drawWithContent {

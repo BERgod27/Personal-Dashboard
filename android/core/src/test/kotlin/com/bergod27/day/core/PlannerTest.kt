@@ -1,12 +1,12 @@
 package com.bergod27.day.core
 
-import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonObject
 
 class PlannerTest {
     private val monday = LocalDate.parse("2026-10-05")

@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 // Runs the web app's own code and writes down what it answers, so the Kotlin port can be tested
-// against it (core/src/test/resources/web.json), and exports the built-in food names the meal
+// against it (core/src/test/resources/*.json), and exports the built-in food names the meal
 // plan refers to (core/src/main/resources/foods.json).
 //
 //   node android/tools/web-fixtures.mjs     (from the repo root; needs nothing installed)
 //
-// Run it again after changing js/core.js, js/modules/*.js, modules/meals/meals.js or
-// modules/workouts/register.js, then run the Android tests.
+// Run it again after changing js/core.js, js/modules/*.js or a page in modules/, then run the
+// Android tests.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import uniPages from './fixtures/uni.mjs';
 
 process.env.TZ = 'Europe/Lisbon';
 const repo = new URL('../../', import.meta.url);
@@ -182,5 +183,6 @@ const fixtures = {
 
 const write = (path, data) => writeFileSync(new URL(path, import.meta.url), JSON.stringify(data, null, 1) + '\n');
 write('../core/src/test/resources/web.json', fixtures);
+write('../core/src/test/resources/uni.json', { note: fixtures.note, uni: uniPages() });
 write('../core/src/main/resources/foods.json', Object.fromEntries(w.builtinFoods.map((f) => [f.id, f.name])));
 console.log(`${quick.length * lines.length} quick add lines, ${days.length} days, ${w.builtinFoods.length} foods`);

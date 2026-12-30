@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
@@ -33,7 +32,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
@@ -117,13 +115,7 @@ fun ItemEditor(item: Editing, day: LocalDate, edit: Edit, onClose: () -> Unit) {
                     }
                     TimeField("Ends", draft.end) { draft = draft.copy(end = it) }
                 }
-                Row(
-                    Modifier.fillMaxWidth().clip(Tokens.radiusXs).toggleable(draft.weekly, role = Role.Checkbox) { draft = draft.copy(weekly = it) }.heightIn(min = TOUCH),
-                    Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
-                ) {
-                    Checkbox(draft.weekly)
-                    Text("Repeats every week")
-                }
+                CheckRow("Repeats every week", draft.weekly, { draft = draft.copy(weekly = it) })
             }
             TextInput(notes, "Notes", lines = 2, keyboard = KeyboardOptions(KeyboardCapitalization.Sentences))
         }
@@ -155,7 +147,7 @@ fun ItemEditor(item: Editing, day: LocalDate, edit: Edit, onClose: () -> Unit) {
                 // On their own row, away from the deletes.
                 SharedRow {
                     PillButton("Cancel", onClose)
-                    PillButton("Save", ::save, kind = ButtonKind.PRIMARY)
+                    PillButton("Save", { save() }, kind = ButtonKind.PRIMARY)
                 }
             }
         }

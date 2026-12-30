@@ -3,7 +3,6 @@ package com.bergod27.day
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,16 +14,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +28,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +37,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -55,7 +50,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -63,7 +57,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -75,7 +68,6 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import com.bergod27.day.core.Agenda
 import com.bergod27.day.core.DashboardState
 import com.bergod27.day.core.DayTask
-import com.bergod27.day.core.Kind
 import com.bergod27.day.core.MEALS
 import com.bergod27.day.core.Meals
 import com.bergod27.day.core.PLANNER
@@ -90,41 +82,21 @@ import com.bergod27.day.core.removeSamples
 import com.bergod27.day.core.setDone
 import com.bergod27.day.core.setNote
 import com.bergod27.day.core.weekday
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 import java.time.temporal.IsoFields
-import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.serialization.json.JsonObject
 
 typealias Edit = (key: String, change: (JsonObject) -> JsonObject) -> Unit
 
-private fun format(pattern: String) = DateTimeFormatter.ofPattern(pattern, Locale.UK)
-private val LONG_DAY = format("EEEE d MMMM")
-private val SHORT_DAY = format("EEE d MMM")
-private val WEEKDAY = format("EEEE")
-private val SHORT_WEEKDAY = format("EEE")
-private val MONTH = format("MMMM")
-
-fun longDay(day: LocalDate): String = LONG_DAY.format(day)
-
-private fun relativeDay(day: LocalDate, today: LocalDate): String? = when (day) {
-    today -> "Today"
-    today.plusDays(1) -> "Tomorrow"
-    today.minusDays(1) -> "Yesterday"
-    else -> null
-}
-
-fun dayLabel(day: LocalDate, today: LocalDate): String = relativeDay(day, today) ?: SHORT_DAY.format(day)
-
 @Composable
-fun TodayPage(state: DashboardState, now: LocalDateTime, edit: Edit, openWebsite: (String) -> Unit) {
+fun TodayPage(state: DashboardState, now: LocalDateTime, edit: Edit, openMeals: () -> Unit) {
     val today = now.toLocalDate()
     // null follows today, so the page is on the right day when the app is opened tomorrow.
-    var picked by remember { mutableStateOf<LocalDate?>(null) }
+    var picked by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     val day = picked ?: today
     val show = { it: LocalDate -> picked = it.takeIf { it != today } }
     var editing by remember { mutableStateOf<Editing?>(null) }
@@ -134,11 +106,7 @@ fun TodayPage(state: DashboardState, now: LocalDateTime, edit: Edit, openWebsite
     val agenda = remember(planner, meals, state.uni) { Agenda(planner, meals, state.uni) }
     val events = remember(agenda, day) { agenda.events(day) }
 
-    Column(
-        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).windowInsetsPadding(freeArea).padding(top = 56.dp, bottom = TAB_BAR_ROOM)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
+    Column(Modifier.page(), Arrangement.spacedBy(16.dp)) {
         if (planner.hasSamples) SamplesBanner { edit(PLANNER) { it.removeSamples() } }
         DayHeader(day, today, show)
         FontScaleAtMost(1.4f) { WeekStrip(day, today, agenda, show) }
@@ -168,7 +136,7 @@ fun TodayPage(state: DashboardState, now: LocalDateTime, edit: Edit, openWebsite
                 onOpen = { task -> editing = planner.tasks.find { it.id == task.id }?.let(::edited) },
             )
         }
-        Panel("Nutrição", meta = { TextLink("Abrir Refeições") { openWebsite("meals") } }) {
+        Panel("Nutrição", meta = { TextLink("Abrir Refeições", openMeals) }) {
             Nutrition(meals, day) { edit(MEALS) { it.addWater(day, meals.glass) } }
         }
         key(day) { DayNote(planner.note(day)) { note -> edit(PLANNER) { it.setNote(day, note) } } }
@@ -199,20 +167,12 @@ private fun DayHeader(day: LocalDate, today: LocalDate, show: (LocalDate) -> Uni
         ) {
             Text("${day.dayOfMonth}", Modifier.clearAndSetSemantics {}, style = Type.h48.tabular())
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(WEEKDAY.format(day), Modifier.semantics { contentDescription = longDay(day) }, style = Type.h28)
-                val week = "${MONTH.format(day)} · Week ${day.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}"
+                Text(weekday(day), Modifier.semantics { contentDescription = longDay(day) }, style = Type.h28)
+                val week = "${month(day)} · Week ${day.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)}"
                 Text(listOfNotNull(relativeDay(day, today), week).joinToString(" · "), color = Tokens.textOnPage, style = Type.s13.medium().tabular())
             }
         }
-        Row(Modifier.glass(Tokens.pill).padding(4.dp), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
-            IconButton(Icon.BACK, "Previous day", { show(day.minusDays(1)) })
-            Box(
-                Modifier.clip(Tokens.pill).background(if (day == today) Tokens.fill3 else Color.Transparent)
-                    .clickable(role = Role.Button) { show(today) }.heightIn(min = TOUCH).padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text("Today", style = Type.s13.medium()) }
-            IconButton(Icon.FORWARD, "Next day", { show(day.plusDays(1)) })
-        }
+        StepButtons("day", day == today, { show(day.plusDays(it)) }) { show(today) }
     }
 }
 
@@ -239,7 +199,7 @@ private fun WeekStrip(day: LocalDate, today: LocalDate, agenda: Agenda, show: (L
                     .semantics(mergeDescendants = true) { contentDescription = longDay(date) },
                 Arrangement.spacedBy(2.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
             ) {
-                Text(SHORT_WEEKDAY.format(date), Modifier.clearAndSetSemantics {}, color = Tokens.text2, style = Type.s12.copy(lineHeight = 16.sp), maxLines = 1)
+                Text(shortWeekday(date), Modifier.clearAndSetSemantics {}, color = Tokens.text2, style = Type.s12.copy(lineHeight = 16.sp), maxLines = 1)
                 Text(
                     "${date.dayOfMonth}", Modifier.clearAndSetSemantics {}, color = if (date == today) Tokens.accent else Tokens.text1,
                     style = Type.s16.tabular().run { if (date == today) semibold() else medium() },
@@ -280,7 +240,7 @@ private fun QuickAdd(day: LocalDate, today: LocalDate, onAdd: (QuickItem) -> Uni
                 keyboard = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), onAction = { submit() },
                 touches = touches, inner = Modifier.heightIn(min = TOUCH),
             )
-            PillButton("Add", ::submit, kind = ButtonKind.PRIMARY)
+            PillButton("Add", { submit() }, kind = ButtonKind.PRIMARY)
         }
         val preview = remember(line, day, today) { if (line.isBlank()) "" else preview(parseQuickAdd(line, day, today), today) }
         val hint = message.ifEmpty { preview }
@@ -293,7 +253,7 @@ private fun preview(item: QuickItem, today: LocalDate): String = "Will add: " + 
     "“${item.title.ifEmpty { "…" }}”",
     dayLabel(item.date, today),
     item.start?.let { "$it–${item.end}" },
-    if (item.weekly) "every ${SHORT_WEEKDAY.format(item.date)}" else null,
+    if (item.weekly) "every ${shortWeekday(item.date)}" else null,
     item.category.label,
 ).joinToString(" · ")
 

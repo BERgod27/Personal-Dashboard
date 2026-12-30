@@ -85,7 +85,7 @@ fun SignInScreen(dashboard: Dashboard, knownUser: String?) {
                     }
                 }
                 if (busy) SlowServerNote()
-                PillButton(if (busy) "Signing in…" else "Sign in", ::signIn, Modifier.fillMaxWidth(), ButtonKind.PRIMARY, enabled = !busy)
+                PillButton(if (busy) "Signing in…" else "Sign in", { signIn() }, Modifier.fillMaxWidth(), ButtonKind.PRIMARY, enabled = !busy)
             }
             Text("The same account as on the website.", color = Tokens.textOnPage, style = Type.s12)
         }

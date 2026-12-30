@@ -36,6 +36,7 @@ enum class Icon(data: String) {
     CLEAR("M18 6L6 18M6 6l12 12"),
     INFO("${CIRCLE}M12 16v-4M12 8h.01"),
     ALERT("${CIRCLE}M12 8v4M12 16h.01"),
+    WARNING("M21.73 18l-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01"),
     TASKS("M13 5h8M13 12h8M13 19h8M3 17l2 2 4-4M3 7l2 2 4-4");
 
     internal val path: Path by lazy { PathParser().parsePathString(data).toPath() }

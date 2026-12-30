@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -52,9 +51,9 @@ import com.bergod27.day.core.DayEvent
 import com.bergod27.day.core.clock
 import com.bergod27.day.core.minutes
 import com.bergod27.day.core.placeEvents
-import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlinx.coroutines.flow.first
 
 private const val FIRST_HOUR = 7   // earlier when something starts earlier
 private val HOUR = 52.dp
@@ -105,10 +104,10 @@ fun Schedule(day: LocalDate, now: LocalDateTime, events: List<DayEvent>, onOpen:
         // The line runs behind the event going on now; its dot and time stay on top.
         if (nowY != null) NowLine(nowY, onEvent = current)
         val lanesWidth = maxWidth - GUTTER
-        for (p in placed) key(p.event.id) {
+        for (p in placed) key(p.item.id) {
             val width = lanesWidth / p.lanes
             EventCard(
-                p.event, Modifier.offset(GUTTER + width * p.lane, y(p.from)).width(width - 4.dp).height(maxOf(y(p.to) - y(p.from) - 3.dp, 22.dp)),
+                p.item, Modifier.offset(GUTTER + width * p.lane, y(p.from)).width(width - 4.dp).height(maxOf(y(p.to) - y(p.from) - 3.dp, 22.dp)),
                 length = p.to - p.from, narrow = width - 4.dp <= 150.dp, isNow = minute != null && minute in p.from until p.to, onOpen = onOpen,
             )
         }
