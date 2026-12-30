@@ -66,6 +66,8 @@
 
 Works from 375 px wide, with a bottom tab bar, and installs to the home screen.
 
+A native **Android app** (Kotlin, Jetpack Compose) shares the same account and works offline. The Today screen is done, the others follow: [`android/`](android/README.md).
+
 ## Architecture
 
 ```
@@ -149,6 +151,7 @@ Without `DATABASE_URL` it uses a local SQLite file.
 cd server && npm test                                     # server: 50 tests
 node --test modules/news/test/*.test.mjs                  # news: 32 tests (from the repo root)
 cd modules/uni && python3 -m unittest discover -s tests   # uni sync: 8 tests
+cd android && ./gradlew :core:test :app:testDebugUnitTest # Android app: 29 tests (needs the Android SDK)
 ```
 
 ## Deploy
@@ -169,6 +172,7 @@ modules/workouts/        workout tracker, exercise library, insights, CSV import
 modules/meals/           meal planner and nutrition tracker
 modules/news/            feed parser, story grouping, globe, <news-panel> component
 server/                  Node server: auth, sync, SIGARRA/Moodle, news, tests
+android/                 native Android app for the same account (Kotlin, Jetpack Compose)
 ```
 
 Each module has its own README with its data format and how to mount it elsewhere.
