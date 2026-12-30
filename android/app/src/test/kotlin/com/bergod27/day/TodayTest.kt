@@ -59,7 +59,7 @@ class TodayTest : AppTest("2026-10-05T11:42") {
         assertEquals(listOf("gym" to "18:00"), planner.events.map { it.title to it.start })
         assertEquals(listOf("buy oats" to true), planner.tasks.map { it.title to it.done })
         assertEquals("Bring the calculator.", planner.note(today))
-        assertEquals(250.0, Meals(there.meals, emptyMap()).water(today), 0.0)
+        assertEquals(250.0, Meals(there.meals).water(today), 0.0)
     }
 
     @Test

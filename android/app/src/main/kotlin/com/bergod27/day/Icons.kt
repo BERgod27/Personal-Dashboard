@@ -32,6 +32,7 @@ enum class Icon(data: String) {
     FORWARD("M9 18l6-6-6-6"),
     DOWN("M6 9l6 6 6-6"),
     PLUS("M5 12h14M12 5v14"),
+    MINUS("M5 12h14"),
     CHECK("M20 6L9 17l-5-5"),
     CLEAR("M18 6L6 18M6 6l12 12"),
     INFO("${CIRCLE}M12 16v-4M12 8h.01"),

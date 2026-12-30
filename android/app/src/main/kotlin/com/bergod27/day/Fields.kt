@@ -52,7 +52,7 @@ private fun PickField(label: String, value: String, onOpen: () -> Unit, showLabe
             Modifier.fieldBox().clickable(role = Role.Button, onClick = onOpen).semantics { contentDescription = "$label: $value" }.heightIn(min = TOUCH).padding(start = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(value, Modifier.weight(1f).clearAndSetSemantics {})
+            Text(value, Modifier.weight(1f).padding(vertical = 8.dp).clearAndSetSemantics {})
             end()
         }
     }

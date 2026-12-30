@@ -37,6 +37,9 @@ internal fun json(value: String?): JsonElement = if (value == null) JsonNull els
 /** 8 and not 8.0, like JavaScript writes it. */
 internal fun jsonNumber(value: Double): JsonElement = if (value % 1 == 0.0) JsonPrimitive(value.toLong()) else JsonPrimitive(value)
 
+private val PRETTY = Json { prettyPrint = true }
+internal fun JsonObject.toText(pretty: Boolean): String = if (pretty) PRETTY.encodeToString(JsonObject.serializer(), this) else toString()
+
 internal fun parseObject(text: String): JsonObject? = try {
     Json.parseToJsonElement(text) as? JsonObject
 } catch (e: SerializationException) {

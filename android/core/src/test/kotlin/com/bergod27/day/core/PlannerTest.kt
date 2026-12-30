@@ -82,7 +82,7 @@ class PlannerTest {
     @Test
     fun `one broken record does not hide the others`() {
         val doc = parseObject("""{"events":[null,{"id":"a","date":"soon"},{"id":"b","title":"Fine","date":"2026-10-05","start":"25h"}],"tasks":"none"}""")!!
-        val events = Agenda(Planner(doc), Meals(EMPTY, emptyMap()), null).events(monday)
+        val events = Agenda(Planner(doc), Meals(EMPTY), null).events(monday)
         assertEquals(listOf("Fine"), events.map { it.title })
         assertEquals(emptyList(), placeEvents(events))
     }

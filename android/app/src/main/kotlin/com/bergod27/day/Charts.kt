@@ -1,9 +1,18 @@
 package com.bergod27.day
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -11,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -25,9 +35,13 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import com.bergod27.day.core.DayBar
 import com.bergod27.day.core.Heatmap
+import com.bergod27.day.core.Pt
 import com.bergod27.day.core.WeekBar
+import com.bergod27.day.core.WeightChart
 import com.bergod27.day.core.fullDate
+import com.bergod27.day.core.measure
 import com.bergod27.day.core.monthDay
 import java.time.LocalDate
 
@@ -162,4 +176,63 @@ fun HeatmapChart(map: Heatmap) {
             }
         },
     )
+}
+
+/** The calories of the last days: today in the accent, a day over the goal in amber, and a dashed line at the [goal]. */
+@Composable
+fun DayBars(days: List<DayBar>, goal: Double) {
+    val texts = rememberTextMeasurer()
+    val zoom = fontZoom
+    val about = "Calorias nos últimos ${days.size} dias. ${days.joinToString(". ") { it.about }}"
+    Spacer(Modifier.fillMaxWidth().height(140.dp).semantics { contentDescription = about }.drawBehind {
+        val gap = 8.dp.toPx()
+        val bottom = size.height - 20.dp.toPx() * zoom
+        val most = maxOf(goal, days.maxOf { it.kcal }).takeIf { it > 0 } ?: 1.0
+        val slot = (size.width - gap * (days.size - 1)) / days.size
+        val wide = minOf(40.dp.toPx(), slot)
+        days.forEachIndexed { i, day ->
+            val left = i * (slot + gap) + (slot - wide) / 2
+            val height = (bottom * (day.kcal / most).toFloat()).coerceAtLeast(4.dp.toPx())
+            val today = i == days.lastIndex
+            drawRoundRect(if (day.over) Tokens.warning else if (today) Tokens.accent else Tokens.fill3, Offset(left, bottom - height), Size(wide, height), CornerRadius(6.dp.toPx()))
+            label(texts.line(day.label), left + wide / 2, size.height - 8.dp.toPx() * zoom, if (today) Tokens.text1 else Tokens.text3)
+        }
+        val line = bottom * (1 - (goal / most).toFloat())
+        drawLine(Tokens.borderStrong, Offset(0f, line), Offset(size.width, line), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
+    })
+}
+
+/** The weigh-ins as dots, with the line of their trend. */
+@Composable
+fun WeightGraph(chart: WeightChart) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val texts = rememberTextMeasurer()
+    val zoom = fontZoom
+    val start = 52.dp * zoom
+    val points = chart.points
+    Spacer(Modifier.fillMaxWidth().height(160.dp).semantics { contentDescription = chart.about }.drawBehind {
+        val left = start.toPx()
+        val edge = 6.dp.toPx()
+        val first = points.first().day.toEpochDay()
+        val days = (points.last().day.toEpochDay() - first).coerceAtLeast(1)
+        fun at(day: LocalDate, kg: Double) = Offset(
+            left + edge + (size.width - left - 2 * edge) * (day.toEpochDay() - first) / days,
+            edge + (size.height - 2 * edge) * ((chart.high - kg) / (chart.high - chart.low)).toFloat(),
+        )
+        drawLine(Tokens.border, Offset(left, 0f), Offset(left, size.height), 1.dp.toPx())
+        drawLine(Tokens.border, Offset(left, size.height), Offset(size.width, size.height), 1.dp.toPx())
+        for ((kg, y) in listOf(chart.high to edge, chart.low to size.height - edge)) label(texts.line("${Pt.number(kg)} kg"), left - 8.dp.toPx(), y, before = 1f)
+        for (point in points) drawCircle(Tokens.text3, 2.5.dp.toPx(), at(point.day, point.kg))
+        val line = Path().apply { points.forEachIndexed { i, point -> at(point.day, point.trend).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } } }
+        drawPath(line, Tokens.text1, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+    })
+    FlowRow(Modifier.fillMaxWidth().padding(start = if (largeText) 0.dp else start), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+        MutedText(Pt.shortDate(points.first().day))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Dot(Tokens.text3)
+            MutedText("pesagem")
+            Spacer(Modifier.padding(start = 8.dp).size(14.dp, 2.dp).background(Tokens.text1, Tokens.pill))
+            MutedText("tendência")
+        }
+        MutedText(Pt.shortDate(points.last().day))
+    }
 }

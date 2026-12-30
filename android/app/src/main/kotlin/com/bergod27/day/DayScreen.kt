@@ -101,7 +101,8 @@ fun DayScreen(dashboard: Dashboard, clock: () -> Instant = Instant::now) {
                         Tab.TODAY -> TodayPage(state, now, dashboard::edit, openMeals = { tab = Tab.MEALS })
                         Tab.UNI -> UniPage(state, now, onConnect = { connecting = true })
                         Tab.WORKOUTS -> WorkoutsPage(state, now, clock, training, dashboard::edit)
-                        else -> {}
+                        Tab.MEALS -> MealsPage(state, now, dashboard::edit)
+                        Tab.NEWS -> {}
                     }
                 }
             }

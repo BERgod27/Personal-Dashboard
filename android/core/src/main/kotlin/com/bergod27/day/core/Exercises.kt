@@ -91,7 +91,7 @@ private operator fun JsonElement.component3() = jsonArray[2]
 private val JsonElement.content: String get() = (this as JsonPrimitive).content
 private fun Map<String, JsonElement>.rows(key: String): List<List<String>> = getValue(key).jsonArray.map { row -> row.jsonArray.map { it.content } }
 
-private fun resource(name: String): String = Exercises::class.java.getResource(name)!!.readText()
+internal fun resource(name: String): String = Exercises::class.java.getResource(name)!!.readText()
 
 /** The data in one of the website's scripts: "window.Name = {…};" under a comment. */
 private fun script(name: String) = resource(name).let { parseObject(it.substring(it.indexOf("= {") + 2, it.lastIndexOf('}') + 1))!! }

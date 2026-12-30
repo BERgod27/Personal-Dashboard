@@ -10,7 +10,7 @@ import kotlinx.serialization.json.JsonObject
 class WebParityTest {
     private val web = parseObject(javaClass.getResource("/web.json")!!.readText())!!
     private val docs = web.obj("docs")!!
-    private val meals = Meals(docs.obj("meals")!!, foodNames)
+    private val meals = Meals(docs.obj("meals")!!)
     private val agenda = Agenda(Planner(docs.obj("planner")!!), meals, docs.obj("uni"))
 
     private fun JsonObject.day(key: String) = LocalDate.parse(text(key))

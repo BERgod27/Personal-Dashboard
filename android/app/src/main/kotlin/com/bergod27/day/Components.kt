@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -78,6 +79,7 @@ enum class ButtonKind(val fill: Color, val border: Color, val text: Color) {
     PRIMARY(Tokens.accent, Color.Transparent, Tokens.onAccent),
     QUIET(Color.Transparent, Color.Transparent, Tokens.text1),
     SOFT(Color.Transparent, Color.Transparent, Tokens.text2),
+    SOFT_ON_PAGE(Color.Transparent, Color.Transparent, Tokens.textOnPage),
     DANGER(Color.Transparent, Color.Transparent, Tokens.danger),
     DANGER_ON_PAGE(Color.Transparent, Color.Transparent, Tokens.dangerOnPage),
     DANGER_SOLID(Tokens.dangerFill, Tokens.dangerFill, Color.White),
@@ -159,11 +161,11 @@ fun ConfirmDialog(text: String, button: String, onConfirm: () -> Unit, onCancel:
 }
 
 @Composable
-fun IconButton(icon: Icon, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Tokens.text1) {
+fun IconButton(icon: Icon, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Tokens.text1, size: Dp = 16.dp) {
     Box(
         modifier.size(TOUCH).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, color = color) }
+    ) { Icon(icon, size = size, color = color) }
 }
 
 /** A glass card with a title, and something small at the end of the title's line. */
@@ -362,6 +364,7 @@ fun BareInput(
     enabled: Boolean = true,
     touches: MutableInteractionSource = remember { MutableInteractionSource() },
     inner: Modifier = Modifier,
+    input: InputTransformation? = null,
 ) {
     val style = Type.s14.copy(color = Tokens.text1)
     val cursor = SolidColor(Tokens.accent)
@@ -381,7 +384,7 @@ fun BareInput(
         )
     } else {
         BasicTextField(
-            state, named, enabled, textStyle = style, keyboardOptions = keyboard, onKeyboardAction = onAction,
+            state, named, enabled, inputTransformation = input, textStyle = style, keyboardOptions = keyboard, onKeyboardAction = onAction,
             lineLimits = if (lines == 1) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(lines, most),
             interactionSource = touches, cursorBrush = cursor, decorator = decorator,
         )

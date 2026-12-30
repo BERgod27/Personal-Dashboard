@@ -12,6 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import uniPages from './fixtures/uni.mjs';
+import mealsPages, { foods } from './fixtures/meals.mjs';
 import workouts, { gym } from './fixtures/workouts.mjs';
 
 process.env.TZ = 'Europe/Lisbon';
@@ -145,11 +146,7 @@ function load(now) {
   run('var Store = window.Store, D = window.D;');
   run(read('js/core.js'));
   run('var Dashboard = window.Dashboard, DashboardModules = window.DashboardModules;');
-  const hook = "  window.PDModules = window.PDModules || {};\n";
-  const code = read('modules/meals/meals.js');
-  if (!code.includes(hook)) throw new Error('modules/meals/meals.js changed: the food list can no longer be read');
-  run(code.replace(hook, `${hook}  window.builtinFoods = BUILTIN_FOODS;\n`));
-  for (const f of ['js/modules/uni.js', 'modules/workouts/register.js', 'js/modules/meals.js']) run(read(f));
+  for (const f of ['modules/meals/meals.js', 'js/modules/uni.js', 'modules/workouts/register.js', 'js/modules/meals.js']) run(read(f));
   window.Store.load();
   return window;
 }
@@ -192,6 +189,7 @@ const write = (path, data, depth = 3) => writeFileSync(new URL(path, import.meta
 write('../core/src/test/resources/web.json', fixtures);
 write('../core/src/test/resources/uni.json', { note: fixtures.note, uni: uniPages() });
 write('../core/src/test/resources/workouts.json', { note: fixtures.note, ...workouts });
+write('../core/src/test/resources/meals.json', { note: fixtures.note, ...mealsPages });
 writeFileSync(new URL('../core/src/main/resources/gym.json', import.meta.url), JSON.stringify(gym).replace(/\],\["/g, '],\n["') + '\n');
-write('../core/src/main/resources/foods.json', Object.fromEntries(w.builtinFoods.map((f) => [f.id, f.name])));
-console.log(`${quick.length * lines.length} quick add lines, ${days.length} days, ${w.builtinFoods.length} foods`);
+write('../core/src/main/resources/foods.json', foods, 4);
+console.log(`${quick.length * lines.length} quick add lines, ${days.length} days, ${foods.groups.flatMap(([, list]) => list).length} foods`);

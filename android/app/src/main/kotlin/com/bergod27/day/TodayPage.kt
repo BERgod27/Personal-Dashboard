@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -48,7 +47,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -57,26 +55,26 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.bergod27.day.core.Agenda
 import com.bergod27.day.core.DashboardState
 import com.bergod27.day.core.DayTask
+import com.bergod27.day.core.Event
 import com.bergod27.day.core.MEALS
 import com.bergod27.day.core.Meals
 import com.bergod27.day.core.PLANNER
 import com.bergod27.day.core.Planner
+import com.bergod27.day.core.Pt
 import com.bergod27.day.core.QuickItem
+import com.bergod27.day.core.Task
 import com.bergod27.day.core.add
 import com.bergod27.day.core.addWater
 import com.bergod27.day.core.dayLabel
-import com.bergod27.day.core.foodNames
 import com.bergod27.day.core.longDay
 import com.bergod27.day.core.month
 import com.bergod27.day.core.newId
@@ -87,6 +85,7 @@ import com.bergod27.day.core.setDone
 import com.bergod27.day.core.setNote
 import com.bergod27.day.core.shortWeekday
 import com.bergod27.day.core.weekday
+import com.bergod27.day.core.weight
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -107,7 +106,7 @@ fun TodayPage(state: DashboardState, now: LocalDateTime, edit: Edit, openMeals: 
     var editing by remember { mutableStateOf<Editing?>(null) }
 
     val planner = remember(state.planner) { Planner(state.planner) }
-    val meals = remember(state.meals) { Meals(state.meals, foodNames) }
+    val meals = remember(state.meals) { Meals(state.meals) }
     val agenda = remember(planner, meals, state.uni) { Agenda(planner, meals, state.uni) }
     val events = remember(agenda, day) { agenda.events(day) }
 
@@ -342,75 +341,22 @@ private fun TextLink(text: String, onClick: () -> Unit) {
 /** Calories and macros against the goals, water with a one-tap glass, and the weight trend. */
 @Composable
 private fun Nutrition(meals: Meals, day: LocalDate, onDrink: () -> Unit) {
-    val eaten = remember(meals, day) { meals.eaten(day) }
-    val water = meals.water(day)
+    val progress = remember(meals, day) { meals.progress(day) }
     val weight = remember(meals, day) { meals.weight(day) }
-    val goals = meals.goals
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.fillMaxWidth().background(Tokens.well, Tokens.radiusSm).padding(horizontal = 12.dp, vertical = 16.dp), Arrangement.spacedBy(6.dp)) {
-            FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                Text("Calorias", Modifier.alignByBaseline(), color = Tokens.text2, style = Type.s13)
-                Amount(eaten.kcal, " / ${whole(goals.kcal)} kcal", Modifier.alignByBaseline(), large = true)
-            }
-            Bar(eaten.kcal, goals.kcal, Tokens.accent, 8)
-        }
+        CaloriesTile(progress.first())
         // Three side by side, or fewer when a large font needs the width.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((label, value, goal) in listOf(
-                Triple("Proteína", eaten.protein, goals.protein), Triple("Hidratos", eaten.carbs, goals.carbs), Triple("Gordura", eaten.fat, goals.fat),
-            )) {
-                Column(Modifier.weight(1f).background(Tokens.well, Tokens.radiusSm).padding(12.dp), Arrangement.spacedBy(6.dp)) {
-                    Column {
-                        Text(label, color = Tokens.text2, style = Type.s12, maxLines = 1)
-                        Amount(value, "/${whole(goal)}")
-                    }
-                    Bar(value, goal, Tokens.barFill, 6)
-                }
-            }
+            for (macro in progress.drop(1)) MacroTile(macro, Modifier.weight(1f), short = true)
         }
-        Row(Modifier.background(Tokens.well, Tokens.radiusSm).padding(12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), Arrangement.spacedBy(6.dp)) {
-                FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                    Text("Água", Modifier.alignByBaseline(), color = Tokens.text2, style = Type.s13)
-                    Amount(water, " / ${whole(meals.waterGoal)} ml", Modifier.alignByBaseline())
-                }
-                Bar(water, meals.waterGoal, if (water >= meals.waterGoal) Tokens.success else Tokens.barFill, 6, warn = false)
-            }
-            val glass = whole(meals.glass)
+        Row(Modifier.tile(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            WaterMeter(meals.waterProgress(day), Modifier.weight(1f))
+            val glass = Pt.whole(meals.glass)
             PillButton("+$glass ml", onDrink, small = true, label = "Beber um copo ($glass ml)")
         }
-        val trend = weight?.let { w -> "Peso ${decimal(w.trend)} kg" + (w.kgPerWeek?.let { " · ${signed(it)} kg/sem" } ?: "") }
-        Text(trend ?: "Sem pesagens ainda", Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp), color = Tokens.text2, style = Type.s13)
+        Text(weight?.let { "Peso ${it.text}" } ?: "Sem pesagens ainda", Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp), color = Tokens.text2, style = Type.s13)
     }
 }
-
-@Composable
-private fun Amount(value: Double, rest: String, modifier: Modifier = Modifier, large: Boolean = false) {
-    val number = (if (large) Type.h28 else Type.h16).toSpanStyle().copy(color = Tokens.text1, fontWeight = Type.h16.fontWeight)
-    Text(
-        buildAnnotatedString { withStyle(number) { append(whole(value)) }; append(rest) },
-        modifier, color = Tokens.text3, style = Type.s13.tabular(), maxLines = 1,
-    )
-}
-
-/** Turns amber when the goal is passed by more than a twentieth. */
-@Composable
-private fun Bar(value: Double, goal: Double, color: Color, height: Int, warn: Boolean = true) {
-    val part = if (goal > 0) (value / goal).coerceIn(0.0, 1.0).toFloat() else 0f
-    val fill = if (warn && goal > 0 && value > goal * 1.05) Tokens.warning else color
-    Spacer(
-        Modifier.fillMaxWidth().height(height.dp).drawBehind {
-            val round = CornerRadius(size.height / 2)
-            drawRoundRect(Tokens.fill2, cornerRadius = round)
-            if (part > 0) drawRoundRect(fill, size = Size((size.width * part).coerceAtLeast(size.height), size.height), cornerRadius = round)
-        },
-    )
-}
-
-// Portuguese numbers: "72,4", "−0,3".
-private fun whole(value: Double) = Math.round(value).toString()
-private fun decimal(value: Double) = value.toBigDecimal().stripTrailingZeros().toPlainString().replace('.', ',')
-private fun signed(value: Double) = (if (value > 0) "+" else if (value < 0) "−" else "") + decimal(Math.abs(value))
 
 // ---------------------------------------------------------------- the day's note
 

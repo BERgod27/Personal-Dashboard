@@ -1,7 +1,5 @@
 package com.bergod27.day
 
-import android.content.ClipData
-import android.content.Context
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,7 +20,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -35,11 +32,8 @@ import com.bergod27.day.core.setPounds
 import com.bergod27.day.core.setRest
 import com.bergod27.day.core.toCsv
 import com.bergod27.day.core.workoutBackup
-import java.io.IOException
 import java.time.LocalDate
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
 fun LazyListScope.settingsScreen(log: Workouts, planner: JsonObject, today: LocalDate, edit: Edit) {
@@ -114,13 +108,7 @@ private fun FilesCards(log: Workouts, planner: JsonObject, today: LocalDate, edi
             Buttons {
                 PillButton("Copy backup", {
                     scope.launch {
-                        val copied = try {
-                            clipboard.setClipEntry(ClipData.newPlainText("Workouts backup", workoutBackup(planner, pretty = false)).toClipEntry())
-                            true
-                        } catch (_: RuntimeException) {
-                            false   // Android can't pass on more than about a megabyte
-                        }
-                        if (!copied) toasts.show("Too long to copy. Download the file instead")
+                        if (!clipboard.copy("Workouts backup", workoutBackup(planner, pretty = false))) toasts.show("Too long to copy. Download the file instead")
                         else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) toasts.show("Backup copied")   // newer ones say so themselves
                     }
                 })
@@ -132,25 +120,3 @@ private fun FilesCards(log: Workouts, planner: JsonObject, today: LocalDate, edi
 
 @Composable
 private fun Buttons(content: @Composable () -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
-
-/** File managers don't agree on what a CSV file is, so nothing is left out. */
-private val ANY_FILE = arrayOf("*/*")
-private const val MOST_BYTES = 30_000_000L
-
-private suspend fun Context.write(uri: Uri, text: String): Boolean = withContext(Dispatchers.IO) {
-    try {
-        contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } != null
-    } catch (_: IOException) {
-        false
-    }
-}
-
-/** null when it can't be read, or is far too large to be what was meant. */
-private suspend fun Context.read(uri: Uri): String? = withContext(Dispatchers.IO) {
-    try {
-        if ((contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0) > MOST_BYTES) null
-        else contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
-    } catch (_: IOException) {
-        null
-    }
-}

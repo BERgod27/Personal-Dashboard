@@ -107,9 +107,9 @@ fun PageTitle(title: String, about: String) {
     }
 }
 
-/** The tabs of a page. They scroll sideways where there is no room for all of them. */
+/** The tabs of a page, with [room] at each side of a name. They scroll sideways where not all of them fit. */
 @Composable
-fun <T> PageTabs(tabs: List<T>, chosen: T, name: (T) -> String, onChoose: (T) -> Unit, modifier: Modifier = Modifier, mark: @Composable (T) -> Unit = {}) {
+fun <T> PageTabs(tabs: List<T>, chosen: T, name: (T) -> String, onChoose: (T) -> Unit, modifier: Modifier = Modifier, room: Dp = 11.dp, mark: @Composable (T) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     Row(
         modifier.glass(Tokens.pill).clip(Tokens.pill).horizontalScroll(rememberScrollState()).padding(4.dp).selectableGroup(),
@@ -120,7 +120,7 @@ fun <T> PageTabs(tabs: List<T>, chosen: T, name: (T) -> String, onChoose: (T) ->
             val place = remember { BringIntoViewRequester() }
             Row(
                 Modifier.bringIntoViewRequester(place).clip(Tokens.pill).background(if (here) Tokens.fill3 else Color.Transparent)
-                    .selectable(here, role = Role.Tab) { onChoose(tab); scope.launch { place.bringIntoView() } }.heightIn(min = TOUCH).padding(horizontal = 11.dp),
+                    .selectable(here, role = Role.Tab) { onChoose(tab); scope.launch { place.bringIntoView() } }.heightIn(min = TOUCH).padding(horizontal = room),
                 Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
             ) {
                 mark(tab)

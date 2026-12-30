@@ -36,7 +36,7 @@ class Agenda(private val planner: Planner, private val meals: Meals, uni: JsonOb
     fun events(day: LocalDate): List<DayEvent> {
         val own = planner.events.filter { it.occursOn(day) }
             .map { DayEvent(it.id, it.title, it.start, it.end, it.category, it.weekly, it.sample) }
-        return (own + uniEvents(day) + planner.workouts(day) + meals.planned(day)).sortedBy { it.start.orEmpty() }
+        return (own + uniEvents(day) + planner.workouts(day) + meals.schedule(day)).sortedBy { it.start.orEmpty() }
     }
 
     fun tasks(day: LocalDate, today: LocalDate): List<DayTask> {

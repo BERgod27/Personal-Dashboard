@@ -6,7 +6,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -14,11 +13,9 @@ import kotlinx.serialization.json.JsonPrimitive
 // Workouts as files: the backup, and spreadsheets (CSV) from this app, Strong, Hevy and FitNotes.
 // The web app's side of this is modules/workouts/transfer.js.
 
-private val PRETTY = Json { prettyPrint = true }
 
 /** The whole log, to keep or to take somewhere else. */
-fun workoutBackup(planner: JsonObject, pretty: Boolean = true): String =
-    planner.log().let { if (pretty) PRETTY.encodeToString(JsonObject.serializer(), it) else it.toString() }
+fun workoutBackup(planner: JsonObject, pretty: Boolean = true): String = planner.log().toText(pretty)
 
 /** What was found in a file: workouts that are not in the log yet, and what to say about it. */
 class WorkoutImport internal constructor(private val sessions: List<JsonObject>, val message: String) {

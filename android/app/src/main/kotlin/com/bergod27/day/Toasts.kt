@@ -30,12 +30,12 @@ import kotlinx.coroutines.delay
 /** Short messages over the page, one at a time. What was just removed can be put back from there. */
 @Stable
 class Toasts {
-    internal class Toast(val text: String, val undo: (() -> Unit)?)
+    internal class Toast(val text: String, val button: String, val undo: (() -> Unit)?)
 
     internal var shown by mutableStateOf<Toast?>(null)
         private set
 
-    fun show(text: String, undo: (() -> Unit)? = null) { shown = Toast(text, undo) }
+    fun show(text: String, button: String = "Undo", undo: (() -> Unit)? = null) { shown = Toast(text, button, undo) }
     fun hide() { shown = null }
 }
 
@@ -58,7 +58,7 @@ fun ToastBar(toasts: Toasts, page: GraphicsLayer, modifier: Modifier = Modifier)
         Text(toast.text, Modifier.weight(1f, fill = false).padding(vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = Type.s13)
         toast.undo?.let { undo ->
             Row(Modifier.clip(Tokens.pill).clickable(role = Role.Button) { toasts.hide(); undo() }.heightIn(min = TOUCH).padding(horizontal = 14.dp), Arrangement.Center, Alignment.CenterVertically) {
-                Text("Undo", color = Tokens.accent, style = Type.s13.semibold())
+                Text(toast.button, color = Tokens.accent, style = Type.s13.semibold())
             }
         }
     }

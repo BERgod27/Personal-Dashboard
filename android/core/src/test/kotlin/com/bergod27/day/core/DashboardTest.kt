@@ -80,7 +80,7 @@ class DashboardTest {
         phone.quickAdd("gym 18h", "a")
         phone.edit(MEALS) { it.addWater(day, 250.0) }
         phone.until { sync == SyncStatus.SAVED }
-        laptop.until { titles() == setOf("gym") && Meals(meals, emptyMap()).water(day) == 250.0 }
+        laptop.until { titles() == setOf("gym") && Meals(meals).water(day) == 250.0 }
     }
 
     @Test
