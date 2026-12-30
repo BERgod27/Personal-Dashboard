@@ -52,6 +52,9 @@ test('what he wrote wins over the model’s mistakes', () => {
     ['lembra-me de pagar a renda no dia 1', [['add_task', { title: 'pagar a renda', due: '1' }]], ['Pagar a renda · Task · due Mon 1 Mar']],
     ['need to hand in the databases project by march 2nd', [['add_task', { title: 'hand in the databases project', due: '2025-03-02' }]], ['Hand in the databases project · Task · due Tue 2 Mar']],
     ['vou correr mais logo', [['add_task', { title: 'correr mais logo' }]], ['Correr · Task · due today']],
+    // a spoon or a slice belongs to its own food, and a slice is not a whole portion
+    ['a spoon of honey in my yogurt', [food('snack', [['honey', 1, 'piece'], ['yogurt', 1, 'piece']])], ['Mel · 20 g · 61 kcal · Snack', 'Iogurte natural · 125 g · 76 kcal · Snack']],
+    ['2 slices of turkey on toast for lunch', [food('lunch', [['turkey', 2, 'piece'], ['toast', 1, 'piece']])], ['Peito de peru, cozinhado · 50 g · 68 kcal · Lunch', 'Pão de forma · 56 g · 151 kcal · Lunch']],
     ['lanche: um iogurte grego e 30 g de nozes', [food('lunch', [['iogurte grego', 1, 'piece'], ['nozes', 30, 'g']])], ['Iogurte grego natural 0% · 150 g · 89 kcal · Snack', 'Nozes · 30 g · 196 kcal · Snack']],
     // the 150 g are the pasta's
     ['almocei 200g de frango com 150g de massa e brócolos', [food('lunch', [['frango', 200, 'g'], ['massa', 150, 'g'], ['brócolos', 150, 'g']])],
@@ -85,6 +88,34 @@ test('what is not sure waits for a tap, or is asked', () => {
     ['drank 500 ml', [['log_water', { ml: 500 }]], ['[Was this water?] Water · 500 ml']],
     ['log my lunch', [['ask_detail']], ['What did you eat, and how much?']],
     ['regista o meu treino', [['look_up', { what: 'workouts' }]], ['Which exercise did you do, and how many sets and reps?']],
+  ]) assert.deepEqual(shown(app, app.told(text, calls)), want, text);
+});
+
+test('what the model forgot in a longer message is added, asked about or named', () => {
+  const app = open(TUESDAY, TASKS);
+  const sets = (exercise, n, reps, weight_kg) => ['log_sets', { exercise, sets: n, reps, weight_kg }];
+  for (const [text, calls, want] of [
+    ['leg day: 4x10 leg press 200kg, 3x12 leg curls 40kg', [sets('leg press', 4, 10, 200)], ['Leg press · 4 × 10 at 200 kg', 'Lying leg curl · 3 × 12 at 40 kg']],
+    ['hoje ao pequeno-almoço comi duas torradas com manteiga e um galão', [food('breakfast', [['torradas com manteiga', 2, 'piece']])],
+      ['Pão de forma · 56 g · 151 kcal · Breakfast', 'Manteiga · 10 g · 72 kcal · Breakfast', 'Galão · 240 g · 72 kcal · Breakfast']],
+    ['done with the calculus worksheet, and add a task to email the professor on monday', [['complete_task', { title: 'calculus worksheet' }]], ['Calculus worksheet · Ticked off', 'Email the professor · Task · due Mon 22 Feb']],
+    // the day and the meal of the rest count for the forgotten one too
+    ['ontem ao jantar comi arroz com 150 g de salmão', [food('dinner', [['arroz', 1, 'piece']], 'yesterday')], ['Arroz branco, cozido · 150 g · 195 kcal · Dinner · yesterday', 'Salmão, cozinhado · 150 g · 309 kcal · Dinner · yesterday']],
+    ['squat 5x5 at 110, row 5x5 at 70', [sets('squat', 5, 5, 110)], ['Squat · 5 × 5 at 110 kg', 'Barbell row · 5 × 5 at 70 kg']],
+    ['comi uma maçã e bebi 2 copos de água', [food('snack', [['maçã', 1, 'piece']])], ['Maçã · 180 g · 94 kcal · Snack', 'Water · 500 ml']],
+    ['remind me to call mom and buy bread', [['add_task', { title: 'call mom' }]], ['Call mom · Task · no date', '[Add this as a task?] Buy bread · Task · no date']],
+    ['flat white with oat milk', [food('snack', [['flat white', 1, 'piece']])], ['Meia de leite · 200 g · 50 kcal · Snack', '[Did you have this too?] Bebida de aveia · 250 g · 113 kcal · Snack']],
+    ['dentist on friday at 15:00 and gym at 18:00', [event('dentist', 'friday', '15:00')], ['Dentist · Fri 19 Feb · 15:00 to 16:00', 'I didn’t get “gym at 18:00”, so that isn’t added. Try it on its own.']],
+    ['flight to Madrid on 20 march at 7:15', [['not_possible']], ['[Add this to your schedule?] Flight to Madrid · Sat 20 Mar · 07:15 to 08:15']],
+    ['reunião com o orientador segunda às 14h30 e dentista quarta às 9h', [event('reunião com o orientador', 'segunda', '14:30')],
+      ['Reunião com o orientador · Mon 22 Feb · 14:30 to 15:30', '[Add this to your schedule?] Dentista · Tomorrow · 09:00 to 10:00']],
+    ['handed in the calculus worksheet and bought the running shoes', [['add_task', { title: 'buy running shoes' }]], ['Calculus worksheet · Ticked off', 'Buy running shoes · Ticked off']],
+    ['2 eggs and a banana for breakfast tomorrow', [food('breakfast', [['eggs', 2, 'piece']], 'tomorrow')],
+      ['Ovo (1 grande ≈ 50 g) · 100 g · 143 kcal', 'Banana · 120 g · 107 kcal'].map((x) => `[That day is still to come. Add it anyway?] ${x} · Breakfast · tomorrow`)],
+    // nothing was forgotten here
+    ['treino de costas: puxada 4x12 60kg, bíceps 3x12 12kg', [sets('puxada de costas', 4, 12, 60), sets('bíceps', 3, 12, 12)], ['Puxada de costas · 4 × 12 at 60 kg', 'Dumbbell curl · 3 × 12 at 12 kg']],
+    ['ran 5k in 25 min and felt great', [['log_cardio', { activity: 'running', km: 5, minutes: 25 }]], ['Running · 5 km in 25 min']],
+    ['almocei com a Ana e o João, 2 pratos de massa', [food('lunch', [['massa', 2, 'piece']])], ['Massa, cozida · 360 g · 569 kcal · Lunch']],
   ]) assert.deepEqual(shown(app, app.told(text, calls)), want, text);
 });
 

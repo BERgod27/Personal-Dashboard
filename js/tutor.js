@@ -168,6 +168,7 @@
 
   var TROUBLE = {
     network: 'The connection dropped.',
+    busy: 'The download site limits how much one network can fetch. Try again in a few minutes, or on another network.',
     space: 'This device doesn’t have enough free space for the model.',
     'other-tab': 'The dashboard is already downloading it in another tab.',
     gone: 'The model file can’t be reached right now.'
@@ -204,7 +205,7 @@
     el.fab = h('button', { class: 'tutor-fab', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'tutor-panel', html: ICON.ask + '<span>Ask</span>' });
     el.list = h('div', { class: 'tt-list', role: 'log', 'aria-live': 'polite' });
     el.model = h('div', { class: 'tt-model', hidden: '' });
-    el.input = h('textarea', { id: 'tutor-input', rows: '1', placeholder: 'Say what you did or ate', enterkeyhint: 'send' });
+    el.input = h('textarea', { id: 'tutor-input', rows: '1', placeholder: 'Say what you did or ate', enterkeyhint: 'send', maxlength: '800' }); // more would not fit in the model's 2,048 tokens
     el.send = h('button', { class: 'btn primary icon tt-send', type: 'submit', 'aria-label': 'Send', html: ICON.send });
     el.note = h('p', { class: 'tt-note', role: 'status' });
     el.form = h('form', { class: 'tt-composer', autocomplete: 'off' }, [h('label', { class: 'sr-only', for: 'tutor-input', text: 'Your message' }), el.input, el.send]);

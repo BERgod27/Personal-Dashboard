@@ -18,7 +18,8 @@
 
 var ENGINE = '../vendor/litert-lm-0.21.0/';
 // One exact version of the file, so what was tested is what runs. To move to a newer one, change
-// all three; devices then download it again.
+// all three; devices then download it again. The one of December 2026 (c6a1202a) has the very same
+// language model, plus picture and sound parts the tutor has no use for, and is 0.4 GB bigger.
 var MODEL = {
   version: 'b3ca0d2f',
   url: 'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it-gpu.litertlm',
@@ -62,6 +63,7 @@ async function check() {
 }
 
 var job = null; // the running download
+var link = '';  // where Hugging Face sent us: one address that serves every part, for about an hour
 
 async function download() {
   if (job) return;
@@ -102,7 +104,8 @@ async function download() {
           return;
         } catch (e) {
           arrived -= got;
-          if (stop.signal.aborted || e.final || tries >= TRIES) throw e;
+          link = ''; // it may have run out, or not work on the network he moved to
+          if (stop.signal.aborted || e.why === 'gone' || tries >= TRIES) throw e;
           await pauseFor(500 * Math.pow(2, tries), stop.signal);
         }
       }
@@ -116,7 +119,7 @@ async function download() {
   if (file) file.close();
   if (list) list.close();
   job = null;
-  if (failed) problem(failed.name === 'QuotaExceededError' ? 'space' : failed.name === 'NoModificationAllowedError' ? 'other-tab' : failed.final ? 'gone' : 'network', failed);
+  if (failed) problem(failed.name === 'QuotaExceededError' ? 'space' : failed.name === 'NoModificationAllowedError' ? 'other-tab' : failed.why || 'network', failed);
   var have = sizeOf(parts);
   post({ is: have === MODEL.size ? 'stored' : 'paused', have: have, size: MODEL.size });
 }
@@ -130,9 +133,10 @@ async function stream(i, signal, onBytes) {
   try {
     alive();
     var from = i * PART;
-    var r = await fetch(MODEL.url, { headers: { Range: 'bytes=' + from + '-' + (from + partSize(i) - 1) }, signal: own.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
-    // Trying again helps with "too many requests" and server trouble, not with a missing file.
-    if (r.status !== 206) throw Object.assign(new Error('the download answered ' + r.status), { final: r.status < 500 && r.status !== 429 && r.status !== 408 });
+    var known = link, r = await fetch(known || MODEL.url, { headers: { Range: 'bytes=' + from + '-' + (from + partSize(i) - 1) }, signal: own.signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+    // Trying again helps with "too many requests", server trouble and a link that ran out, not when Hugging Face itself has no such file.
+    if (r.status !== 206) throw Object.assign(new Error('the download answered ' + r.status), { why: r.status === 429 ? 'busy' : known || r.redirected || r.status >= 500 || r.status === 408 ? 'network' : 'gone' });
+    link = r.url;
     for (var reader = r.body.getReader(), x; !(x = await reader.read()).done;) { alive(); onBytes(x.value); }
   } finally { clearTimeout(timer); signal.removeEventListener('abort', cancel); if (!own.signal.aborted) own.abort(); }
 }

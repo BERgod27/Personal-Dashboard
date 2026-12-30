@@ -273,7 +273,8 @@
     });
     var days = findDates(low), times = findTimes(days.rest);
     return {
-      text: String(text).normalize('NFC'), low: low, meals: meals, dates: days.list, times: times.list, bare: times.rest,
+      text: String(text).normalize('NFC'), low: low, meals: meals, dates: days.list, times: times.list,
+      bare: times.rest, plain: times.rest.replace(/[^]/g, function (c, i) { return rest[i] === ' ' ? ' ' : c; }), // without days and times; and without meals
       weekly: /\b(weekly|every week|todas as semanas|semanal|semanalmente)\b/.test(low) || days.list.some(function (d) { return d.weekly; }),
       numbers: findNumbers(low),
       deleting: /\b(delete|remove|erase|clear|undo|cancel|apaga|apagar|apague|elimina|eliminar|remover|limpa|limpar|cancela|cancelar|desmarca|desmarcar|tira|retira)\b/.test(low),
@@ -378,7 +379,8 @@
   function around(name, r) {
     var key = wordsOf(name)[0], at = key ? r.low.indexOf(key.length > 4 ? key.slice(0, key.length - 1) : key) : -1;
     if (at < 0) return { before: '', all: '' };
-    var before = r.low.slice(Math.max(0, at - 40), at).split(NEXT_ITEM).pop();
+    // In "a spoon of honey in my yogurt" the spoon is not the yogurt's.
+    var before = r.low.slice(Math.max(0, at - 40), at).split(NEXT_ITEM).pop().split(/\b(?:in|on|into|over|no|na|nos|nas)\b/).pop();
     return { before: before, all: before + r.low.slice(at).split(NEXT_ITEM)[0] };
   }
 
@@ -562,6 +564,59 @@
   }
 
   /*
+   * A small model sometimes takes the first thing he lists and forgets the rest. This goes through
+   * the parts of the message that no entry is about, and adds what can be read without the model:
+   * foods and exercises from the app's lists, tasks and events. What can't is named, so he can say it again.
+   */
+  // Between two parts. "With 100" and "com 80 kg" belong to what comes before; "with 300ml of milk" does not.
+  var BREAK = /,(?!\d)|;|:(?!\d)|\+|\.(?=\s)|\n|\b(?:with|com)\b(?! ?\d+(?:[.,]\d+)?(?![\d.,]| ?(?:g|gr|ml|cl|[a-z]{4,})\b))|\b(?:and|then|also|plus)\b(?! a half)|\be\b(?! mei)|\b(?:depois|tambem|had|having|ate|drank|was|comi|bebi|almocei|jantei|lanchei|foi)\b/;
+  var MEASURE = /^(\d.*|kgs?|quilos?|kilos?|gr|grams?|gramas?|lit(?:ro|er|re)s?|mins?|minut.*|hours?|horas?|reps?|repeticoes|sets?|series?|copos?|glass(?:es)?|times|vezes|each|cada)$/;
+  var ATE = /\b(had|having|ate|eat|drank|comi|bebi|almocei|jantei|lanchei)\b/;
+  function addLeftOut(calls, r, env, out) {
+    var parts = r.low.split(new RegExp('(' + BREAK.source + ')')), at = 0, named = [], unread = [];
+    if (parts.length < 2) return;
+    (function gather(v) {
+      if (typeof v === 'string') named = named.concat(wordsOf(v));
+      else if (v && typeof v === 'object') Object.keys(v).forEach(function (k) { gather(v[k]); });
+    })([calls.filter(function (c) { return !/_task$/.test(c.name); }).map(function (c) { return c.arguments; }), out.entries.map(function (e) { return [e.data.name, e.data.title]; })]);
+    function has(type) { return out.entries.some(function (e) { return e.type === type; }); }
+    function exercise(w) { var x = w && env.findExercise(w); return x && x.known ? x.name : null; }
+    function did(name) { return name && out.entries.some(function (e) { return e.data.exercise === name; }); }
+    function food(name) { return name && env.findFood(name, 'piece')[0].food ? name : ''; }
+    var meal = calls.filter(function (c) { return c.name === 'log_food'; })[0], ate = has('food') || r.meals.length || ATE.test(r.low);
+    parts.forEach(function (low, i) {
+      var from = at;
+      at += low.length;
+      if (i % 2) return; // the comma or the "and" itself
+      var bare = r.plain.slice(from, at), words = wordsOf(bare).filter(function (w) { return !MEASURE.test(w); }); // days, times and meals aside
+      var ex = exercise(words.join(' '));
+      if (!words.length || (ex ? did(ex) : words.some(function (w) { return did(exercise(w)) || named.some(function (n) { return same(w, n); }); }))) return;
+      if (has('water') && ABOUT.water.test(bare) || has('weight') && ABOUT.weight.test(bare)) return;
+      var text = r.text.slice(from, at).trim(), own = read(text), n = findNumbers(bare)[0], was = out.entries.length, tick;
+      var thing = tidyTitle(bare.trim().replace(/^\d+(?:[.,]\d+)? ?(?:(?:g|gr|grams?|gramas?|ml) )?/, '').replace(/^(?:um|uma|uns|umas|an?|some|o|os|as?|de|of) /, ''));
+      var sets = bare.match(/(\d+) ?(?:x|sets? (?:of )?|series (?:de )?) ?(\d+)(?:\D*?(\d+(?:[.,]\d+)?))?/);
+      var ml = ABOUT.water.test(bare) && readWater(bare, env.glass);
+      // "2 slices of pizza" is about the pizza.
+      thing = !ml && ate && (food(thing) || food(thing.replace(/^\S+ (?:of|de) /, '')));
+      if (ml) waterEntry({ ml: ml, day: calls[0].arguments && calls[0].arguments.day }, r, env, out);
+      else if (thing) {
+        foodEntries(Object.assign({}, meal && meal.arguments, { items: [{ food: thing, quantity: n || 1, unit: /\d ?(?:g|gr|grams?|gramas?|ml)\b/.test(bare) ? 'g' : 'piece' }] }), r, env, out);
+        // "A flat white with oat milk" is one drink.
+        if (/^(with|com)$/.test(parts[i - 1]) && !/\d/.test(bare)) out.entries.slice(was).forEach(function (e) { e.hold = e.hold || 'Did you have this too?'; });
+      } else if (ex && sets) {
+        // "Costas: puxada 4x12" sometimes comes back as "puxada de costas".
+        if (out.entries.some(function (e) { return e.data.sets === +sets[1] && e.data.reps === +sets[2] && overlap(e.data.exercise, text); })) return;
+        setsEntry({ exercise: ex, sets: sets[1], reps: sets[2], weight_kg: sets[3] && sets[3].replace(',', '.') }, r, env, out);
+      } else if ((tick = finished(own, env))) {
+        if (!out.entries.some(function (e) { return e.data.id === tick.data.id; })) out.entries.push(tick);
+        return;
+      } else if (own.low.replace(COMMAND.task, '').trim()) withoutModel(own, env, out);
+      if (out.entries.length === was && (/\d/.test(bare) || r.times.some(function (t) { return t.at >= from && t.at < at; }))) unread.push(text);
+    });
+    if (unread.length) out.say = 'I didn’t get “' + unread.join(', ') + '”, so that isn’t added. Try it on its own.';
+  }
+
+  /*
    * Checks the model's actions against the message. Returns
    *   entries: things to save, each { type, data } plus hold (why it needs a tap), options, need
    *   show:    a look-up { what, date } to answer from the app's own data
@@ -570,8 +625,19 @@
    * is the app's own, so a small model can't make things up there.
    */
   function plan(calls, text, env, said) {
-    var r = read(text), out = { entries: [], show: null, ask: '', say: '', nothing: false }, tick, question = /\?/.test(r.low) || ASKING.test(r.low);
+    var r = read(text), question = /\?/.test(r.low) || ASKING.test(r.low);
     calls = (calls || []).filter(function (c) { return c && c.name; });
+    var out = decide(calls, r, env, said, question);
+    if (out.entries.length && !question && !r.deleting && !r.negative) addLeftOut(calls, r, env, out);
+    out.entries.forEach(function (e) {
+      if (e.hold) return;
+      if (e.type !== 'task' && e.type !== 'event' && e.data.date && e.data.date > env.today) e.hold = 'That day is still to come. Add it anyway?';
+      else if (r.negative && e.type !== 'task' && e.type !== 'event') e.hold = 'It sounds like you didn’t. Add it anyway?';
+    });
+    return out;
+  }
+  function decide(calls, r, env, said, question) {
+    var out = { entries: [], show: null, ask: '', say: '', nothing: false }, tick;
     var acts = calls.filter(function (c) { return KIND[c.name]; });
     if (acts.every(function (c) { return c.name === 'add_task' || c.name === 'complete_task'; }) && acts.length < 2) {
       tick = finished(r, env);
@@ -591,11 +657,6 @@
       out.entries = out.entries.filter(function (e) { return logs.indexOf(e) === -1; });
       if (!out.entries.length) out.say = CANT_DELETE;
     }
-    out.entries.forEach(function (e) {
-      if (e.hold) return;
-      if (e.type !== 'task' && e.type !== 'event' && e.data.date && e.data.date > env.today) e.hold = 'That day is still to come. Add it anyway?';
-      else if (r.negative && e.type !== 'task' && e.type !== 'event') e.hold = 'It sounds like you didn’t. Add it anyway?';
-    });
     if (out.entries.length) { out.ask = ''; return out; }
     if (r.negative && acts.length) { out.ask = ''; out.say = 'Then there is nothing to add.'; return out; } // "não bebi água hoje"
     if (/^(many )?(thanks|thank you|thx|obrigad[oa])\b.{0,20}$/.test(r.low)) { out.say = 'You’re welcome.'; return out; }
@@ -612,11 +673,19 @@
       Object.keys(ABOUT).some(function (k) { return ABOUT[k].test(r.bare); })) out.show = lookUpFor({}, r, env);
     if (out.show || out.ask || out.say) return out;
     if (r.deleting) out.say = CANT_DELETE;
-    else if (ERRAND.test(r.low) && !question) {
-      taskEntry({}, r, env, out, 'only');
-      out.entries.forEach(function (e) { e.hold = e.hold || 'Add this as a task?'; });
-    } else out.nothing = true;
+    else {
+      if (!question) withoutModel(r, env, out);
+      out.nothing = !out.entries.length;
+    }
     return out;
+  }
+  /* A task or an event the model turned down or passed over, read from his words alone. */
+  var ASKED = /\b(task|to ?-?do|reminder|remind me|tarefa|lembrete|lembra-?me)\b/, NEEDED = /\b(need to|have to|tenho de|tenho que|preciso de)\b/;
+  function withoutModel(r, env, out) {
+    var was = out.entries.length, asked = ASKED.test(r.low);
+    if (asked || NEEDED.test(r.low) || ERRAND.test(r.low)) taskEntry({}, r, env, out, 'only');
+    else if (r.dates.length && r.times.some(function (t) { return t.sure; }) && !FINISHED.test(r.low) && !/\b(woke|went|slept|was|were|had|met|saw|came|left)\b/.test(r.low)) eventEntry({}, r, env, out, 'only'); // "flight to Madrid on 20 March at 7:15"
+    out.entries.slice(was).forEach(function (e) { if (!asked) e.hold = e.hold || (e.type === 'task' ? 'Add this as a task?' : 'Add this to your schedule?'); });
   }
   // "Buy milk", "ligar à avó": something to do, for when the model turns it down.
   var ERRAND = new RegExp('^(?:buy|get|pick up|call|phone|text|email|pay|book|order|send|return|renew|print|finish|submit|hand in|study|revise|read|review|prepare|pack|clean|wash|tidy|fix|go to|take|bring|write|reply|sign up|register|sell|' +

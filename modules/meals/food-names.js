@@ -316,7 +316,8 @@
   };
 
   // Grams in one slice, where a slice is not the same as one whole.
-  var SLICE = { 'pizza': 110, 'melao': 150, 'papo-seco': 30, 'bread-white': 30, 'pasta-cooked': 180, 'lasanha': 300, 'tomato': 20, 'mozzarella': 25, 'cheese-fresh': 25, 'butter': 10, 'chourico': 10, 'avocado': 20 };
+  var SLICE = { 'pizza': 110, 'melao': 150, 'papo-seco': 30, 'bread-white': 30, 'pasta-cooked': 180, 'lasanha': 300, 'tomato': 20, 'mozzarella': 25, 'cheese-fresh': 25, 'butter': 10, 'chourico': 10, 'avocado': 20,
+    'turkey-breast': 25, 'chicken-breast': 25, 'vaca-rosbife': 30, 'pork-loin': 60, 'apple': 25, 'orange': 25, 'onion': 15, 'pepino': 10, 'limao': 10 };
 
   /* ---------- words ---------- */
 
