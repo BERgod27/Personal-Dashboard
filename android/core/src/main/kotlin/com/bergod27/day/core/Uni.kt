@@ -78,7 +78,7 @@ class Uni(private val doc: JsonObject) {
 
     /** "28 Sept – 4 Oct · 9 classes" */
     fun weekLabel(chosen: LocalDate): String = monday(chosen).let { first ->
-        "${MONTH_DAY.format(first)} – ${MONTH_DAY.format(first.plusDays(6))} · ${plural((0L..6L).sumOf { lessons(first.plusDays(it)).size }, "class", "classes")}"
+        "${monthDay(first)} – ${monthDay(first.plusDays(6))} · ${plural((0L..6L).sumOf { lessons(first.plusDays(it)).size }, "class", "classes")}"
     }
 
     val profile: Profile = (doc.obj("profile") ?: EMPTY).let { p ->
@@ -111,7 +111,7 @@ class Uni(private val doc: JsonObject) {
         get() {
             val at = time(doc.text("generated_at"))
             val from = doc.obj("sources").orEmpty().keys.joinToString(" and ") { if (it == "manual") "your timetable" else SOURCES[it] ?: it }
-            return (if (at == null) "Not synced yet" else "Synced ${shortDay(at.toLocalDate())}, ${CLOCK.format(at)}") + if (from.isEmpty()) "" else " from $from"
+            return (if (at == null) "Not synced yet" else "Synced ${weekdayAndDate(at.toLocalDate())}, ${CLOCK.format(at)}") + if (from.isEmpty()) "" else " from $from"
         }
 
     val problems: List<SyncProblem>
@@ -138,7 +138,7 @@ class Uni(private val doc: JsonObject) {
             course, color(course), SEASONS[x.text("season")] ?: x.text("season_name").orEmpty(),
             name = x.text("course_name").orEmpty().ifEmpty { names[course] ?: course }, date = start.toLocalDate(),
             detail = detail(
-                WEEKDAY.format(start), if (x.flag("all_day")) "Time not set yet" else "${CLOCK.format(start)}–${time(x.text("end"))?.let(CLOCK::format)}",
+                shortWeekday(start.toLocalDate()), if (x.flag("all_day")) "Time not set yet" else "${CLOCK.format(start)}–${time(x.text("end"))?.let(CLOCK::format)}",
                 if (rooms.isEmpty()) null else "Rooms ${rooms.joinToString()}",
             ),
             countdown = if (now >= start) "now" else if (days == 0) until(start, now) else if (days == 1) "tomorrow" else "in $days days",
@@ -153,7 +153,7 @@ class Uni(private val doc: JsonObject) {
             Deadline(
                 course.ifEmpty { "–" }, color(course), d.text("title").orEmpty(),
                 link = d.text("url")?.takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) },
-                due = "${shortDay(due.toLocalDate())}, ${CLOCK.format(due)}", countdown = until(due, now), soon = due >= now && hours(now, due) < 48, late = due < now,
+                due = "${weekdayAndDate(due.toLocalDate())}, ${CLOCK.format(due)}", countdown = until(due, now), soon = due >= now && hours(now, due) < 48, late = due < now,
             )
         }
 
@@ -177,11 +177,11 @@ class Uni(private val doc: JsonObject) {
         val next = parseDate(fees.text("next_due"))
         return Fees(
             balance = fees.text("balance").orEmpty().ifEmpty { balance?.let(::euros) ?: "Nothing owed" }, owed = owed,
-            note = if (!owed) "All paid up" else if (next != null) "Next payment by ${shortDay(next)}" else "Payment pending",
+            note = if (!owed) "All paid up" else if (next != null) "Next payment by ${weekdayAndDate(next)}" else "Payment pending",
             unpaid = unpaid.take(4).map { p ->
                 val due = parseDate(p.text("deadline"))
                 val late = due != null && due < now.toLocalDate()
-                Payment(p.text("description").orEmpty(), due?.let { "${if (late) "was due" else "due"} ${shortDay(it)}" }, late, p.number("amount_due")?.let(::euros).orEmpty())
+                Payment(p.text("description").orEmpty(), due?.let { "${if (late) "was due" else "due"} ${weekdayAndDate(it)}" }, late, p.number("amount_due")?.let(::euros).orEmpty())
             },
         )
     }
@@ -202,12 +202,6 @@ private val TYPES = mapOf(
 )
 
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
-private val WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.UK)
-private val SHORT_DAY = DateTimeFormatter.ofPattern("EEEE d MMM", Locale.UK)
-private val MONTH_DAY = DateTimeFormatter.ofPattern("d MMM", Locale.UK)
-
-/** "Friday 4 Sept" */
-private fun shortDay(day: LocalDate) = SHORT_DAY.format(day)
 
 fun monday(day: LocalDate): LocalDate = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
@@ -236,12 +230,7 @@ private fun until(due: LocalDateTime, now: LocalDateTime): String {
 /** What there is of these, with dots between. */
 private fun detail(vararg parts: String?) = parts.filterNot { it.isNullOrEmpty() }.joinToString(" · ")
 
-fun plural(count: Int, one: String, many: String = one + "s") = "$count ${if (count == 1) one else many}"
-
 private fun ordinal(n: Int) = "$n" + if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
-
-/** "6" and "7.5", without needless zeros. */
-internal fun plain(value: Double): String = value.toBigDecimal().stripTrailingZeros().toPlainString()
 
 /** "-69,70 €", as in Portugal. */
 private fun euros(value: Double) = String.format(Locale.ROOT, "%.2f", value).replace('.', ',') + "\u00a0€"

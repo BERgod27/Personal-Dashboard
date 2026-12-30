@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the web app's own code and writes down what it answers, so the Kotlin port can be tested
-// against it (core/src/test/resources/*.json), and exports the built-in food names the meal
-// plan refers to (core/src/main/resources/foods.json).
+// against it (core/src/test/resources/*.json), and exports the data that is written inside that
+// code: the foods and the popular exercises (core/src/main/resources).
 //
 //   node android/tools/web-fixtures.mjs     (from the repo root; needs nothing installed)
 //
@@ -12,6 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import uniPages from './fixtures/uni.mjs';
+import workouts, { gym } from './fixtures/workouts.mjs';
 
 process.env.TZ = 'Europe/Lisbon';
 const repo = new URL('../../', import.meta.url);
@@ -181,8 +182,16 @@ const fixtures = {
   })),
 };
 
-const write = (path, data) => writeFileSync(new URL(path, import.meta.url), JSON.stringify(data, null, 1) + '\n');
+/** JSON with the outer [depth] levels on lines of their own: few lines, and still readable in a diff. */
+const text = (v, depth, indent = '') => {
+  if (!depth || v === null || typeof v !== 'object' || !Object.keys(v).length) return JSON.stringify(v);
+  const inside = Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => `${indent} ${Array.isArray(v) ? '' : `${JSON.stringify(k)}: `}${text(x, depth - 1, `${indent} `)}`).join(',\n');
+  return Array.isArray(v) ? `[\n${inside}\n${indent}]` : `{\n${inside}\n${indent}}`;
+};
+const write = (path, data, depth = 3) => writeFileSync(new URL(path, import.meta.url), text(plain(data), depth) + '\n');
 write('../core/src/test/resources/web.json', fixtures);
 write('../core/src/test/resources/uni.json', { note: fixtures.note, uni: uniPages() });
+write('../core/src/test/resources/workouts.json', { note: fixtures.note, ...workouts });
+writeFileSync(new URL('../core/src/main/resources/gym.json', import.meta.url), JSON.stringify(gym).replace(/\],\["/g, '],\n["') + '\n');
 write('../core/src/main/resources/foods.json', Object.fromEntries(w.builtinFoods.map((f) => [f.id, f.name])));
 console.log(`${quick.length * lines.length} quick add lines, ${days.length} days, ${w.builtinFoods.length} foods`);

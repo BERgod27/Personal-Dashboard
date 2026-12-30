@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -150,12 +151,31 @@ class DashboardTest {
     }
 
     @Test
+    fun `a workout in progress stays on its phone, also when the app is closed`() = test {
+        val phone = signedIn("phone")
+        val draft = Draft(day, "Push", startedAt = 0).add(DraftExercise(1, "Bench press", cardio = false, rest = 60, target = "6–8", listOf(DraftSet(2, "62,5", "8", done = true), DraftSet(3, "62,5"))))
+        phone.keepWorkout(draft)
+        assertFalse(phone.state.value.unsent, "the account doesn't have it")
+        withTimeout(10.seconds) { while (!File(dir, "phone/workout.json").exists()) delay(5.milliseconds) }
+
+        val again = device("phone")
+        val kept = again.state.value.workout!!
+        fun Draft.words() = "$title, $startedAt, $progress, " + exercises.joinToString { "${it.name} ${it.rest} ${it.target} " + it.sets.map { set -> set.copy(key = 0) } }
+        assertEquals(draft.words(), kept.words())
+
+        again.keepWorkout(null)
+        withTimeout(10.seconds) { while (File(dir, "phone/workout.json").exists()) delay(5.milliseconds) }
+        assertNull(device("phone").state.value.workout)
+    }
+
+    @Test
     fun `signing out clears the phone but never drops an unsent change by itself`() = test {
         val phone = signedIn("phone")
         phone.quickAdd("gym 18h", "a")
         phone.until { sync == SyncStatus.SAVED }
         server.stop()
         phone.quickAdd("run 7h", "b")
+        phone.keepWorkout(Draft(day, "Legs"))
         assertEquals(Dashboard.SignOut.UNSENT, phone.signOut())
         assertEquals(Dashboard.SignOut.FAILED, phone.signOut(everywhere = true, discard = true))
         assertEquals(setOf("gym", "run"), phone.state.value.titles())

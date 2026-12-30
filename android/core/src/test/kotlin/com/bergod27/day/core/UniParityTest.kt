@@ -18,7 +18,7 @@ class UniParityTest {
             for (page in set.objects("pages")) {
                 val now = LocalDateTime.parse(page.text("now"))
                 val day = LocalDate.parse(page.text("day"))
-                assertEquals(page.strings("words"), words(uni, now, day), "$now, showing $day")
+                assertWords(page, words(uni, now, day))
             }
         }
     }
@@ -77,5 +77,5 @@ class UniParityTest {
             fees.unpaid.forEach { addAll(listOf(it.description, it.due.orEmpty(), it.amount)) }
         }
         uni.printBalance?.let { addAll(listOf("Printing balance", it, "Credit left for the faculty printers")) }
-    }.map { it.replace('\u00a0', ' ') }.filter { it.isNotEmpty() }
+    }
 }

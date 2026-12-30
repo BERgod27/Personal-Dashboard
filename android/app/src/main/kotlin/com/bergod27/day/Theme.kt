@@ -58,6 +58,7 @@ object Tokens {
     val surface1 = Color(0xFF1B1C20)
     val surface2 = Color(0xFF2A2B30)
     val surface3 = Color(0xFF36373D)
+    val surface4 = Color(0xFF47484F)
     val event = Color(88, 85, 82, 209)
     val eventMeta = Color(0xFFDCDCE0)
     val well = Color(6, 7, 9, 117)
@@ -89,15 +90,24 @@ object Tokens {
     val barFill = Color(0xFFC9C9CE)
 
     val success = Color(0xFF6CB88F)
+    val successSoft = Color(108, 184, 143, 36)
+    val onSuccess = Color(0xFF10130F)
     val warning = Color(0xFFD6B36A)
+    val warningSoft = Color(214, 179, 106, 36)
     val warningBorder = Color(214, 179, 106, 77)
     val danger = Color(0xFFF08C84)
     val dangerBorder = Color(240, 140, 132, 77)
     val dangerSoft = Color(240, 140, 132, 31)
     val dangerFill = Color(0xFFB5524B)
 
+    /** For small text that sits straight on the backdrop. */
+    val dangerOnPage = Color(0xFFFFC4BE)
+
     /** One for each course on the Uni page, for dots and thin bars. */
     val courses = listOf(0xFF7F95BD, 0xFF74A28A, 0xFFC09D63, 0xFFC38772, 0xFFA78CBB, 0xFF6FA5A8, 0xFF8E91C8, 0xFFBB8197).map(::Color)
+
+    /** From little to much, on the training calendar and the drawings of a body. */
+    val heat = listOf(0xFF6A6B71, 0xFF898A90, 0xFFACACB2, 0xFFCFCFD4).map(::Color)
 
     val radiusXs = RoundedCornerShape(6.dp)
     val radiusSm = RoundedCornerShape(12.dp)
@@ -137,6 +147,7 @@ object Type {
     val h16 = style(16, FontWeight.SemiBold, 1.25, -0.01)
     val h18 = style(18, FontWeight.SemiBold, 1.25, -0.01)
     val h20 = style(20, FontWeight.SemiBold, 1.25, -0.02)
+    val h24 = style(24, FontWeight.SemiBold, 1.25, -0.02)
     val h28 = style(28, FontWeight.Bold, 1.1, -0.02)
     val h48 = style(48, FontWeight.Bold, 1.0, -0.035)
 }
@@ -174,6 +185,12 @@ fun Modifier.frosted(page: GraphicsLayer, shape: Shape = RectangleShape): Modifi
     }
 }
 
+/** How much larger the font size setting makes small text. Not the same as fontScale: Android makes large text grow less. */
+val fontZoom: Float @Composable get() = with(LocalDensity.current) { 12.sp.toPx() / 12.dp.toPx() }
+
+/** Large letters: texts take more lines then, instead of being cut off. */
+val largeText: Boolean @Composable get() = fontZoom > 1.1f
+
 /** For places without the room to grow all the way with the phone's font size setting, such as the tab bar. */
 @Composable
 fun FontScaleAtMost(max: Float, content: @Composable () -> Unit) {
@@ -185,8 +202,7 @@ fun FontScaleAtMost(max: Float, content: @Composable () -> Unit) {
 @Composable
 fun ZoomWithFont(content: @Composable () -> Unit) {
     val density = LocalDensity.current
-    val zoom = with(density) { 12.sp.toPx() / 12.dp.toPx() }   // not fontScale: Android makes small text grow more than large
-    CompositionLocalProvider(LocalDensity provides Density(density.density * zoom, fontScale = 1f), content)
+    CompositionLocalProvider(LocalDensity provides Density(density.density * fontZoom, fontScale = 1f), content)
 }
 
 /** Material's own calendar and clock, in the app's letters. */

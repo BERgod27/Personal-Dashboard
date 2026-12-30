@@ -29,14 +29,20 @@ import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.selectAll
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -44,12 +50,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -66,21 +77,27 @@ enum class ButtonKind(val fill: Color, val border: Color, val text: Color) {
     PLAIN(Tokens.fill2, Tokens.borderStrong, Tokens.text1),
     PRIMARY(Tokens.accent, Color.Transparent, Tokens.onAccent),
     QUIET(Color.Transparent, Color.Transparent, Tokens.text1),
+    SOFT(Color.Transparent, Color.Transparent, Tokens.text2),
     DANGER(Color.Transparent, Color.Transparent, Tokens.danger),
+    DANGER_ON_PAGE(Color.Transparent, Color.Transparent, Tokens.dangerOnPage),
     DANGER_SOLID(Tokens.dangerFill, Tokens.dangerFill, Color.White),
 }
 
 @Composable
-fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, kind: ButtonKind = ButtonKind.PLAIN, enabled: Boolean = true, small: Boolean = false, label: String? = null) {
-    Box(
+fun PillButton(
+    text: String, onClick: () -> Unit, modifier: Modifier = Modifier, kind: ButtonKind = ButtonKind.PLAIN, icon: Icon? = null,
+    enabled: Boolean = true, small: Boolean = false, label: String? = null,
+) {
+    Row(
         modifier.alpha(if (enabled) 1f else 0.5f).clip(Tokens.pill).background(kind.fill).border(1.dp, kind.border, Tokens.pill)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             // Android stretches the touch area of a small one to 48dp by itself.
             .defaultMinSize(minHeight = if (small) 36.dp else TOUCH).padding(horizontal = if (small) 10.dp else 16.dp, vertical = 6.dp)
             .then(if (label == null) Modifier else Modifier.clearAndSetSemantics { contentDescription = label }),
-        contentAlignment = Alignment.Center,
+        Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
-        Text(text, color = kind.text, style = (if (small) Type.s12 else Type.s13).run { if (kind == ButtonKind.PRIMARY) semibold() else medium() }, maxLines = 1, softWrap = false)
+        if (icon != null) Icon(icon, color = if (kind == ButtonKind.PLAIN) Tokens.text2 else kind.text)
+        Text(text, color = kind.text, style = (if (small) Type.s12 else Type.s13).run { if (kind == ButtonKind.PRIMARY) semibold() else medium() }, textAlign = TextAlign.Center)
     }
 }
 
@@ -98,6 +115,23 @@ fun SharedRow(gap: Dp = 8.dp, lineGap: Dp = gap, content: @Composable () -> Unit
     }
 }
 
+/** Two things at the ends of a line, or the second below the first where there is no room for both. */
+@Composable
+fun Ends(start: @Composable () -> Unit, end: @Composable () -> Unit, modifier: Modifier = Modifier, centered: Boolean = false, lineGap: Dp = 12.dp) = Layout({ Box { start() }; Box { end() } }, modifier.fillMaxWidth()) { (first, last), constraints ->
+    val width = constraints.maxWidth
+    val gap = 12.dp.roundToPx()
+    val lastWidth = last.maxIntrinsicWidth(Constraints.Infinity)
+    val sideBySide = first.maxIntrinsicWidth(Constraints.Infinity) + gap + lastWidth <= width
+    val b = last.measure(Constraints(maxWidth = if (sideBySide) lastWidth else width))
+    val a = first.measure(Constraints(maxWidth = if (sideBySide) width - gap - lastWidth else width))
+    val below = a.height + lineGap.roundToPx()
+    layout(width, if (b.height == 0) a.height else if (sideBySide) maxOf(a.height, b.height) else below + b.height) {
+        val high = maxOf(a.height, b.height)
+        a.placeRelative(0, if (sideBySide && centered) (high - a.height) / 2 else 0)
+        if (sideBySide) b.placeRelative(width - b.width, if (centered) (high - b.height) / 2 else 0) else b.placeRelative(0, below)
+    }
+}
+
 /** A card over the page, clear of the screen's edges and of the keyboard. A tap beside it closes it, unless that could lose what was typed. */
 @Composable
 fun CardDialog(onClose: () -> Unit, maxWidth: Dp = 360.dp, closeOnTapOutside: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
@@ -107,6 +141,20 @@ fun CardDialog(onClose: () -> Unit, maxWidth: Dp = 360.dp, closeOnTapOutside: Bo
                 .border(1.dp, Tokens.borderStrong, Tokens.radius),
             content = content,
         )
+    }
+}
+
+/** Asks before something that can't be taken back. */
+@Composable
+fun ConfirmDialog(text: String, button: String, onConfirm: () -> Unit, onCancel: () -> Unit, cancel: String = "Cancel") {
+    CardDialog(onCancel) {
+        Column(Modifier.padding(24.dp), Arrangement.spacedBy(20.dp)) {
+            Text(text)
+            SharedRow {
+                PillButton(cancel, onCancel)
+                PillButton(button, onConfirm, kind = ButtonKind.DANGER_SOLID)
+            }
+        }
     }
 }
 
@@ -136,6 +184,11 @@ fun Panel(title: String, modifier: Modifier = Modifier, meta: @Composable () -> 
 /** Opens a link in the browser, or does nothing on a phone without one. */
 fun UriHandler.open(link: String) = try { openUri(link) } catch (_: IllegalArgumentException) {}
 
+/** Text that is cut off rather than wrapped, unless the letters are large. */
+@Composable
+fun OneLine(text: String, color: Color, style: TextStyle, modifier: Modifier = Modifier) =
+    Text(text, modifier, color = color, style = style, maxLines = if (largeText) 4 else 1, overflow = TextOverflow.Ellipsis)
+
 @Composable
 fun MetaText(text: String) = Text(text, color = Tokens.text2, style = Type.s13.tabular())
 
@@ -160,6 +213,17 @@ fun FieldLabel(text: String, color: Color = Tokens.text2) = Text(text, color = c
 fun Menu(open: Boolean, onClose: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = DropdownMenu(
     open, onClose, modifier, shape = RoundedCornerShape(16.dp), containerColor = Tokens.surface2, border = BorderStroke(1.dp, Tokens.borderStrong), content = content,
 )
+
+@Composable
+fun MenuItem(icon: Icon, text: String, color: Color = Tokens.text1, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(Tokens.radiusSm).clickable(role = Role.Button, onClick = onClick).heightIn(min = TOUCH).padding(horizontal = 8.dp),
+        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+    ) {
+        Icon(icon, color = if (color == Tokens.text1) Tokens.text3 else color)
+        Text(text, color = color, style = Type.s13)
+    }
+}
 
 /** One line that opens to show more. */
 @Composable
@@ -203,6 +267,7 @@ fun TextInput(
     note: String = "",
     placeholder: String = "",
     lines: Int = 1,
+    most: Int = Int.MAX_VALUE,
     keyboard: KeyboardOptions = KeyboardOptions.Default,
     onAction: KeyboardActionHandler? = null,
     secret: Boolean = false,
@@ -216,10 +281,70 @@ fun TextInput(
             if (note.isNotEmpty()) Text(note, color = Tokens.text3, style = Type.s13)
         }
         BareInput(
-            state, label, modifier.fieldBox(focused), placeholder, lines, keyboard, onAction, secret, enabled, touches,
+            state, label, modifier.fieldBox(focused), placeholder, lines, most, keyboard, onAction, secret, enabled, touches,
             Modifier.heightIn(min = TOUCH).padding(horizontal = 10.dp, vertical = 10.dp),
         )
     }
+}
+
+/**
+ * A text field without a box, for a [value] that lives elsewhere and can change there too. [fits] says what can be typed.
+ * [selectAll]: typing replaces what was in it.
+ */
+@Composable
+fun ValueInput(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = Type.s14,
+    placeholder: String = "",
+    lines: Int = 1,
+    keyboard: KeyboardOptions = KeyboardOptions.Default,
+    fits: (CharSequence) -> Boolean = { true },
+    selectAll: Boolean = false,
+    centered: Boolean = false,
+    touches: MutableInteractionSource = remember { MutableInteractionSource() },
+) {
+    val field = remember { SharedText(value) }
+    val change by rememberUpdatedState(onChange)
+    SideEffect { field.show(value) }
+    LaunchedEffect(field) { snapshotFlow { field.state.text.toString() }.collect { text -> if (field.typed(text)) change(text) } }
+    if (selectAll) {
+        val focused by touches.collectIsFocusedAsState()
+        LaunchedEffect(focused) { if (focused) field.state.edit { selectAll() } }
+    }
+    val focus = LocalFocusManager.current
+    BasicTextField(
+        field.state, modifier.semantics { contentDescription = label }, inputTransformation = { if (!fits(asCharSequence())) revertAllChanges() },
+        textStyle = style.copy(color = Tokens.text1, textAlign = if (centered) TextAlign.Center else TextAlign.Start),
+        keyboardOptions = keyboard, onKeyboardAction = if (keyboard.imeAction == ImeAction.Done) KeyboardActionHandler { focus.clearFocus() } else null,
+        lineLimits = if (lines == 1) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(lines),
+        interactionSource = touches, cursorBrush = SolidColor(Tokens.accent),
+        decorator = { inner ->
+            Box(contentAlignment = if (centered) Alignment.Center else if (lines == 1) Alignment.CenterStart else Alignment.TopStart) {
+                if (field.state.text.isEmpty()) {
+                    Text(placeholder, Modifier.clearAndSetSemantics {}, color = Tokens.text3, style = if (centered) style.copy(fontWeight = FontWeight.Normal) else style, maxLines = lines, overflow = TextOverflow.Ellipsis)
+                }
+                inner()
+            }
+        },
+    )
+}
+
+/** The text of a field and of what it stands for, which can both change. */
+private class SharedText(private var last: String) {
+    val state = TextFieldState(last)
+
+    /** The value changed elsewhere. */
+    fun show(value: String) {
+        if (value == last) return
+        last = value
+        state.setTextAndPlaceCursorAtEnd(value)
+    }
+
+    /** False for a text that came from [show]. */
+    fun typed(text: String): Boolean = (text != last).also { last = text }
 }
 
 /** The text field itself, without a box. */
@@ -230,6 +355,7 @@ fun BareInput(
     modifier: Modifier = Modifier,
     placeholder: String = "",
     lines: Int = 1,
+    most: Int = Int.MAX_VALUE,
     keyboard: KeyboardOptions = KeyboardOptions.Default,
     onAction: KeyboardActionHandler? = null,
     secret: Boolean = false,
@@ -256,7 +382,7 @@ fun BareInput(
     } else {
         BasicTextField(
             state, named, enabled, textStyle = style, keyboardOptions = keyboard, onKeyboardAction = onAction,
-            lineLimits = if (lines == 1) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(minHeightInLines = lines),
+            lineLimits = if (lines == 1) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(lines, most),
             interactionSource = touches, cursorBrush = cursor, decorator = decorator,
         )
     }

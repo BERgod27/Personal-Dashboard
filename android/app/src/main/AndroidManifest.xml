@@ -3,6 +3,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" /> <!-- SendJob waits for a connection -->
+    <uses-permission android:name="android.permission.VIBRATE" /> <!-- when a rest is over -->
 
     <!-- The account's data lives on the server, and the session must not leave this phone: no backups. -->
     <application

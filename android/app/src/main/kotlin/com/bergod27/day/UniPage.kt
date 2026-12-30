@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,10 +52,14 @@ import com.bergod27.day.core.Lesson
 import com.bergod27.day.core.SyncStatus
 import com.bergod27.day.core.Uni
 import com.bergod27.day.core.clock
+import com.bergod27.day.core.longDay
 import com.bergod27.day.core.monday
 import com.bergod27.day.core.plural
+import com.bergod27.day.core.shortMonth
+import com.bergod27.day.core.shortWeekday
 import com.bergod27.day.core.sideBySide
 import com.bergod27.day.core.weekday
+import com.bergod27.day.core.weekdayAndDate
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
@@ -122,10 +125,6 @@ private fun UniSections(uni: Uni, now: LocalDateTime) = BoxWithConstraints {
         }
     }
 }
-
-@Composable
-private fun OneLine(text: String, color: Color, style: TextStyle, modifier: Modifier = Modifier) =
-    Text(text, modifier, color = color, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
 
 @Composable
 private fun ProfileCard(uni: Uni, now: LocalDateTime) {

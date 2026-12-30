@@ -26,6 +26,11 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// The exercise library is the website's own file, so the app always has the same one.
+tasks.processResources {
+    from("../../modules/workouts") { include("exercises.js", "exercise-howto.js") }
+}
+
 tasks.test {
     useJUnitPlatform()
     // The sync tests start the real server from this repository.

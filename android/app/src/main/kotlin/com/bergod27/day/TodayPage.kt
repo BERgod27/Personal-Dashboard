@@ -75,12 +75,17 @@ import com.bergod27.day.core.Planner
 import com.bergod27.day.core.QuickItem
 import com.bergod27.day.core.add
 import com.bergod27.day.core.addWater
+import com.bergod27.day.core.dayLabel
 import com.bergod27.day.core.foodNames
+import com.bergod27.day.core.longDay
+import com.bergod27.day.core.month
 import com.bergod27.day.core.newId
 import com.bergod27.day.core.parseQuickAdd
+import com.bergod27.day.core.relativeDay
 import com.bergod27.day.core.removeSamples
 import com.bergod27.day.core.setDone
 import com.bergod27.day.core.setNote
+import com.bergod27.day.core.shortWeekday
 import com.bergod27.day.core.weekday
 import java.time.Instant
 import java.time.LocalDate

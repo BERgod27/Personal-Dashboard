@@ -34,6 +34,9 @@ internal fun JsonObject.with(vararg fields: Pair<String, JsonElement?>): JsonObj
 
 internal fun json(value: String?): JsonElement = if (value == null) JsonNull else JsonPrimitive(value)
 
+/** 8 and not 8.0, like JavaScript writes it. */
+internal fun jsonNumber(value: Double): JsonElement = if (value % 1 == 0.0) JsonPrimitive(value.toLong()) else JsonPrimitive(value)
+
 internal fun parseObject(text: String): JsonObject? = try {
     Json.parseToJsonElement(text) as? JsonObject
 } catch (e: SerializationException) {

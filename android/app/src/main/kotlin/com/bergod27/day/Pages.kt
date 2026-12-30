@@ -2,6 +2,8 @@ package com.bergod27.day
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -9,9 +11,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,24 +25,38 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.bergod27.day.core.Stat
+import kotlinx.coroutines.launch
 
 /** From this width on, a turned phone or a tablet, a page puts things side by side. */
 val WIDE = 600.dp
@@ -47,13 +67,82 @@ fun Modifier.page(): Modifier = fillMaxSize().imePadding().verticalScroll(rememb
 
 /** Keeps a page's first and last lines clear of the bars. */
 @Composable
-fun Modifier.pageRoom(): Modifier = windowInsetsPadding(freeArea).padding(top = 56.dp, bottom = TAB_BAR_ROOM).padding(16.dp)
+fun Modifier.pageRoom(): Modifier = windowInsetsPadding(freeArea).padding(top = 56.dp, bottom = LocalRoomBelow.current).padding(16.dp)
+
+/** How wide the content of a page can be. */
+class PageWidth(val all: Dp, val zoom: Float) {
+    val wide: Boolean get() = all >= WIDE
+
+    /** As many columns as fit when each is at least [least] wide. A larger font needs wider ones. */
+    fun columns(least: Dp, gap: Dp = 12.dp): Int = ((all + gap) / (least * zoom + gap)).toInt().coerceAtLeast(1)
+}
+
+/** A long page: only the part on screen is there. */
+@Composable
+fun LazyPage(state: LazyListState = rememberLazyListState(), content: LazyListScope.(PageWidth) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val free = freeArea.asPaddingValues()
+    val direction = LocalLayoutDirection.current
+    val start = free.calculateStartPadding(direction) + 16.dp
+    val end = free.calculateEndPadding(direction) + 16.dp
+    val width = PageWidth(maxWidth - start - end, fontZoom)
+    LazyColumn(
+        Modifier.fillMaxSize().imePadding(), state, PaddingValues(start, free.calculateTopPadding() + 72.dp, end, free.calculateBottomPadding() + LocalRoomBelow.current + 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) { content(width) }
+}
+
+/** Cards side by side, [columns] in a row. [even]: equally high. One left over keeps its width, or gets the whole row with [fill]. */
+fun <T> LazyListScope.rows(items: List<T>, columns: Int, even: Boolean = true, fill: Boolean = false, cell: @Composable (T, Modifier) -> Unit) = items(items.chunked(columns)) { row ->
+    Row(if (even) Modifier.height(IntrinsicSize.Max) else Modifier, Arrangement.spacedBy(12.dp)) {
+        for (item in row) cell(item, if (even) Modifier.weight(1f).fillMaxHeight() else Modifier.weight(1f))
+        if (!fill) repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+    }
+}
 
 @Composable
 fun PageTitle(title: String, about: String) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, Modifier.semantics { heading() }, style = Type.h28)
         Text(about, color = Tokens.textOnPage, style = Type.s13)
+    }
+}
+
+/** The tabs of a page. They scroll sideways where there is no room for all of them. */
+@Composable
+fun <T> PageTabs(tabs: List<T>, chosen: T, name: (T) -> String, onChoose: (T) -> Unit, modifier: Modifier = Modifier, mark: @Composable (T) -> Unit = {}) {
+    val scope = rememberCoroutineScope()
+    Row(
+        modifier.glass(Tokens.pill).clip(Tokens.pill).horizontalScroll(rememberScrollState()).padding(4.dp).selectableGroup(),
+        Arrangement.spacedBy(2.dp), Alignment.CenterVertically,
+    ) {
+        for (tab in tabs) {
+            val here = tab == chosen
+            val place = remember { BringIntoViewRequester() }
+            Row(
+                Modifier.bringIntoViewRequester(place).clip(Tokens.pill).background(if (here) Tokens.fill3 else Color.Transparent)
+                    .selectable(here, role = Role.Tab) { onChoose(tab); scope.launch { place.bringIntoView() } }.heightIn(min = TOUCH).padding(horizontal = 11.dp),
+                Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+            ) {
+                mark(tab)
+                Text(name(tab), color = if (here) Tokens.text1 else Tokens.text2, style = Type.s13.medium(), maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
+/** The switch inside a card. It scrolls sideways where large letters leave no room for all of it. */
+@Composable
+fun <T> Segments(options: List<T>, chosen: T, name: (T) -> String, onChoose: (T) -> Unit) {
+    Row(Modifier.background(Tokens.well, Tokens.pill).clip(Tokens.pill).horizontalScroll(rememberScrollState()).padding(horizontal = 3.dp).selectableGroup(), Arrangement.spacedBy(2.dp)) {
+        for (option in options) {
+            val here = option == chosen
+            // All of the switch's height to tap, 36dp of it to see.
+            Box(Modifier.selectable(here, remember { MutableInteractionSource() }, null, role = Role.RadioButton) { onChoose(option) }.heightIn(min = TOUCH), Alignment.Center) {
+                Box(Modifier.clip(Tokens.pill).background(if (here) Tokens.fill3 else Color.Transparent).heightIn(min = 36.dp).padding(horizontal = 12.dp), Alignment.Center) {
+                    Text(name(option), color = if (here) Tokens.text1 else Tokens.text2, style = Type.s12.medium(), maxLines = 1, softWrap = false)
+                }
+            }
+        }
     }
 }
 
@@ -72,6 +161,42 @@ fun Section(title: String, note: String = "", modifier: Modifier = Modifier, end
     }
 }
 
+/** The title over a row of cards, with a few words at the end of its line. */
+@Composable
+fun CardsTitle(title: String, note: String) {
+    FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.semantics { heading() }, style = Type.h16)
+        Text(note, color = Tokens.textOnPage, style = Type.s13)
+    }
+}
+
+/** A glass card with a title, a line about it, and at the end of those what changes the card. */
+@Composable
+fun TitledCard(title: String, note: String, modifier: Modifier = Modifier, end: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().glass().padding(16.dp), Arrangement.spacedBy(16.dp)) {
+        Ends({
+            Column {
+                Text(title, Modifier.semantics { heading() }, style = Type.h16)
+                if (note.isNotEmpty()) Text(note, color = Tokens.text3, style = Type.s13)
+            }
+        }, end)
+        content()
+    }
+}
+
+/** A number in a glass card of its own. [up]: better than the time before. */
+@Composable
+fun StatCard(stat: Stat, modifier: Modifier = Modifier, style: TextStyle = Type.h24, up: Boolean = false) {
+    Column(modifier.glass().padding(16.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(2.dp)) {
+        Text(stat.label, color = Tokens.text3, style = Type.s12)
+        OneLine(stat.value, Tokens.text1, style.tabular())
+        if (stat.note.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (up) Icon(Icon.UP, size = 12.dp, color = Tokens.success)
+            Text(stat.note, color = if (up) Tokens.success else Tokens.text3, style = Type.s12)
+        }
+    }
+}
+
 /** A glass card with one row for each of [items]. */
 @Composable
 fun <T> ListCard(items: List<T>, modifier: Modifier = Modifier, row: @Composable (T) -> Unit) {
@@ -85,14 +210,26 @@ fun <T> ListCard(items: List<T>, modifier: Modifier = Modifier, row: @Composable
     }
 }
 
+/** What a page says while there is nothing to show, and the way to change that. */
+@Composable
+fun EmptyPage(icon: Icon, title: String, text: String, button: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().glass().padding(20.dp), Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(32.dp).background(Tokens.well, Tokens.radiusSm), Alignment.Center) { Icon(icon, color = Tokens.text2) }
+        Column(Modifier.padding(top = 2.dp), Arrangement.spacedBy(2.dp)) {
+            Text(title, Modifier.semantics { heading() }, style = Type.h16)
+            Text(text, color = Tokens.text2, style = Type.s13)
+            PillButton(button, onClick, Modifier.padding(top = 12.dp), ButtonKind.PRIMARY)
+        }
+    }
+}
+
 @Composable
 fun EmptyCard(text: String, modifier: Modifier = Modifier) = Text(text, modifier.fillMaxWidth().glass().padding(16.dp), color = Tokens.text2, style = Type.s13)
 
 /** Equal columns, as many as fit when each is at least [least] wide. Cards in a row are equally high. */
 @Composable
 fun <T> Grid(items: List<T>, least: Dp, modifier: Modifier = Modifier, gap: Dp = 12.dp, cell: @Composable (T, Modifier) -> Unit) = BoxWithConstraints(modifier.fillMaxWidth()) {
-    val zoom = with(LocalDensity.current) { 12.sp.toPx() / 12.dp.toPx() }   // a larger font needs wider columns
-    val columns = ((maxWidth + gap) / (least * zoom + gap)).toInt().coerceIn(1, items.size.coerceAtLeast(1))
+    val columns = PageWidth(maxWidth, fontZoom).columns(least, gap).coerceAtMost(items.size.coerceAtLeast(1))
     Column(verticalArrangement = Arrangement.spacedBy(gap)) {
         for (row in items.chunked(columns)) Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(gap)) {
             for (item in row) cell(item, Modifier.weight(1f).fillMaxHeight())

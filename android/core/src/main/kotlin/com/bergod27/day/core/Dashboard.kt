@@ -56,6 +56,8 @@ class DashboardState internal constructor(
     val sync: SyncStatus = SyncStatus.SAVED,
     /** A message to show once; [Dashboard.noticeShown] clears it. */
     val notice: String? = null,
+    /** The workout in progress. Only this phone knows it, until it is saved in the planner. */
+    val workout: Draft? = null,
 ) {
     val signedIn: Boolean get() = session?.token != null
     val username: String? get() = session?.username
@@ -68,7 +70,8 @@ class DashboardState internal constructor(
     internal fun copy(
         opened: Boolean = this.opened, loaded: Boolean = this.loaded, session: Session? = this.session, docs: Map<String, Doc> = this.docs,
         uni: JsonObject? = this.uni, uniMissing: Boolean = this.uniMissing, sync: SyncStatus = this.sync, notice: String? = this.notice,
-    ) = DashboardState(opened, loaded, session, docs, uni, uniMissing, sync, notice)
+        workout: Draft? = this.workout,
+    ) = DashboardState(opened, loaded, session, docs, uni, uniMissing, sync, notice, workout)
 }
 
 /**
@@ -103,6 +106,7 @@ class Dashboard(
             session = session?.text("username")?.let { Session(it, session.text("token")) },
             docs = KEYS.mapNotNull { key -> readDoc(key)?.let { key to it } }.toMap(),
             uni = read(UNI),
+            workout = read(WORKOUT)?.let(Draft::read),
         )
         stored = read
         current.value = read
@@ -148,6 +152,11 @@ class Dashboard(
             delay(saveDelay)
             scope.launch { sync(pull = false) }
         }
+    }
+
+    fun keepWorkout(draft: Draft?) {
+        current.update { it.copy(workout = draft) }
+        scope.launch { store() }
     }
 
     fun noticeShown() = current.update { it.copy(notice = null) }
@@ -326,6 +335,7 @@ class Dashboard(
             }
             for (key in KEYS) if (now.docs[key] !== stored.docs[key]) write(key, now.docs[key]?.let(::toJson))
             if (now.uni !== stored.uni) write(UNI, now.uni)
+            if (now.workout !== stored.workout) write(WORKOUT, now.workout?.toJson())
             stored = now
         }
     }
@@ -368,6 +378,7 @@ class Dashboard(
         val KEYS = listOf(PLANNER, MEALS)
         const val SESSION = "session"
         const val UNI = "uni"
+        const val WORKOUT = "workout"
         const val MAX_SAVES = 8
     }
 }

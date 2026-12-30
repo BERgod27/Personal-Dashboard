@@ -9,12 +9,14 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -25,6 +27,7 @@ import com.bergod27.day.core.RealServer
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -46,13 +49,13 @@ import org.robolectric.RobolectricTestRunner
 
 /** Uses the app like a person would, with the real server behind it. */
 @RunWith(RobolectricTestRunner::class)
-abstract class AppTest(private val time: String) {
+abstract class AppTest(time: String) {
     @get:Rule val screen = createComposeRule()
 
     protected val dir: File = Files.createTempDirectory("day").toFile()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     protected val server = RealServer(dir)
-    protected val now: LocalDateTime get() = LocalDateTime.parse(time)
+    protected var now: LocalDateTime = LocalDateTime.parse(time)
     protected val opened = mutableListOf<String>()   // in the browser
 
     @Before
@@ -73,7 +76,7 @@ abstract class AppTest(private val time: String) {
 
     protected fun open(dashboard: Dashboard) = screen.setContent {
         val browser = object : UriHandler { override fun openUri(uri: String) { opened += uri } }
-        CompositionLocalProvider(LocalUriHandler provides browser) { DayTheme { DayScreen(dashboard) { now } } }
+        CompositionLocalProvider(LocalUriHandler provides browser) { DayTheme { DayScreen(dashboard) { now.atZone(ZoneId.systemDefault()).toInstant() } } }
     }
 
     /** The app on a phone that is signed in and has the account's data. */
@@ -86,7 +89,8 @@ abstract class AppTest(private val time: String) {
 
     protected fun Dashboard.until(what: DashboardState.() -> Boolean) = runBlocking { withTimeout(10.seconds) { state.first { it.what() } } }
 
-    protected fun waitFor(text: String) = screen.waitUntil(10_000) { screen.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    protected fun waitFor(text: String, gone: Boolean = false) =
+        screen.waitUntil(10_000) { screen.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isEmpty() == gone }
     protected fun field(label: String) = screen.onNode(hasSetTextAction() and hasContentDescription(label))
     protected fun button(text: String) = screen.onNode(hasText(text) and hasClickAction())
     protected fun named(name: String) = screen.onNodeWithContentDescription(name)
@@ -95,13 +99,16 @@ abstract class AppTest(private val time: String) {
     protected fun tap(node: SemanticsNodeInteraction) = node.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
     protected fun tap(name: String) = tap(named(name))
 
-    /** Scrolls the page by [dp], with a finger at its edge, where nothing else scrolls. */
+    /** Scrolls the page by [dp], or back when that is less than nothing, with a finger at its edge, where nothing else scrolls. */
     protected fun swipeUp(dp: Int) = screen.onAllNodes(isRoot())[0].performTouchInput {
-        down(Offset(8.dp.toPx(), height - 180.dp.toPx()))
+        down(Offset(8.dp.toPx(), if (dp > 0) height - 180.dp.toPx() else 180.dp.toPx()))
         repeat(20) { moveBy(Offset(0f, -dp.dp.toPx() / 20), 40) }
         moveBy(Offset.Zero, 200)
         up()
     }
+
+    /** Finds something on a long page, where only the part on screen is there. */
+    protected fun scrollTo(text: String) = screen.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText(text, substring = true))
 
     protected fun parse(json: String) = Json.parseToJsonElement(json) as JsonObject
 

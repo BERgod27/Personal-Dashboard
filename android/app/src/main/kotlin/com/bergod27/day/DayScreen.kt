@@ -3,19 +3,20 @@ package com.bergod27.day
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
@@ -27,7 +28,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -64,13 +67,15 @@ import com.bergod27.day.core.Dashboard
 import com.bergod27.day.core.DashboardState
 import com.bergod27.day.core.SyncStatus
 import com.bergod27.day.core.UniConnections
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** The whole app: sign-in, or the page between the top bar and the tab bar. */
 @Composable
-fun DayScreen(dashboard: Dashboard, clock: () -> LocalDateTime = LocalDateTime::now) {
+fun DayScreen(dashboard: Dashboard, clock: () -> Instant = Instant::now) {
     val state by dashboard.state.collectAsStateWithLifecycle()
     LifecycleStartEffect(dashboard) {
         dashboard.start()
@@ -84,21 +89,35 @@ fun DayScreen(dashboard: Dashboard, clock: () -> LocalDateTime = LocalDateTime::
     val kept = rememberSaveableStateHolder()   // where each page was scrolled to, and what was open on it
     val now = rememberNow(clock)
     val page = rememberGraphicsLayer()
+    val toasts = remember { Toasts() }
+    val training = remember(dashboard) { Training(state.workout) { dashboard.keepWorkout(it) } }
+    val roomBelow = if (training.rest == null) TAB_BAR_ROOM else TAB_BAR_ROOM + REST_BAR_ROOM
     var connecting by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().recordedIn(page), Alignment.Center) {
-            if (!state.loaded) FirstLoad(state.sync) else kept.SaveableStateProvider(tab) {
-                when (tab) {
-                    Tab.TODAY -> TodayPage(state, now, dashboard::edit, openMeals = { tab = Tab.MEALS })
-                    Tab.UNI -> UniPage(state, now, onConnect = { connecting = true })
-                    else -> {}
+    CompositionLocalProvider(LocalToasts provides toasts, LocalRoomBelow provides roomBelow) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().recordedIn(page), Alignment.Center) {
+                if (!state.loaded) FirstLoad(state.sync) else kept.SaveableStateProvider(tab) {
+                    when (tab) {
+                        Tab.TODAY -> TodayPage(state, now, dashboard::edit, openMeals = { tab = Tab.MEALS })
+                        Tab.UNI -> UniPage(state, now, onConnect = { connecting = true })
+                        Tab.WORKOUTS -> WorkoutsPage(state, now, clock, training, dashboard::edit)
+                        else -> {}
+                    }
                 }
             }
+            TopBar(dashboard, state, { connecting = true }, Modifier.frosted(page))
+            Column(Modifier.align(Alignment.BottomCenter), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
+                RestBar(training, clock, page)
+                FontScaleAtMost(1f) { TabBar(tab, { tab = it }, page) }
+            }
+            // Clear of the bars, or of the keyboard when that is higher.
+            ToastBar(toasts, page, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(freeArea.add(WindowInsets(bottom = roomBelow)).union(WindowInsets.ime)).padding(12.dp))
         }
-        TopBar(dashboard, state, { connecting = true }, Modifier.frosted(page))
-        Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
-            state.notice?.let { Notice(it, dashboard::noticeShown) }
-            FontScaleAtMost(1f) { TabBar(tab, { tab = it }, page) }
+    }
+    state.notice?.let {
+        LaunchedEffect(it) {
+            toasts.show(it)
+            dashboard.noticeShown()
         }
     }
     if (connecting) ConnectionsDialog(remember(dashboard) { UniConnections(dashboard) }) { connecting = false }
@@ -114,12 +133,13 @@ private fun FirstLoad(sync: SyncStatus) {
 
 /** The time to the minute, right again as soon as the app comes back to the front. */
 @Composable
-private fun rememberNow(clock: () -> LocalDateTime): LocalDateTime {
+private fun rememberNow(clock: () -> Instant): LocalDateTime {
+    fun local() = LocalDateTime.ofInstant(clock(), ZoneId.systemDefault())
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val now by produceState(clock(), lifecycle) {
+    val now by produceState(local(), lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                value = clock()
+                value = local()
                 delay((60 - value.second) * 1000L)
             }
         }
@@ -211,44 +231,6 @@ private enum class SignOutQuestion(val text: String, val button: String) {
 
 private const val UNSENT_TEXT = "Some changes on this phone are not saved to your account yet. Signing out now loses them."
 
-@Composable
-private fun MenuItem(icon: Icon, text: String, color: Color = Tokens.text1, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(Tokens.radiusSm).clickable(role = Role.Button, onClick = onClick).heightIn(min = TOUCH).padding(horizontal = 8.dp),
-        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
-    ) {
-        Icon(icon, color = if (color == Tokens.text1) Tokens.text3 else color)
-        Text(text, color = color, style = Type.s13)
-    }
-}
-
-@Composable
-private fun ConfirmDialog(text: String, button: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    CardDialog(onCancel) {
-        Column(Modifier.padding(24.dp), Arrangement.spacedBy(20.dp)) {
-            Text(text)
-            SharedRow {
-                PillButton("Cancel", onCancel)
-                PillButton(button, onConfirm, kind = ButtonKind.DANGER_SOLID)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Notice(text: String, onShown: () -> Unit) {
-    LaunchedEffect(text) {
-        delay(8_000)
-        onShown()
-    }
-    Text(
-        text,
-        Modifier.padding(horizontal = 16.dp).background(Tokens.surface3, Tokens.radiusSm).border(1.dp, Tokens.borderStrong, Tokens.radiusSm)
-            .padding(horizontal = 14.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
-        style = Type.s13,
-    )
-}
-
 private enum class Tab(val label: String, val icon: Icon) {
     TODAY("Today", Icon.TODAY), UNI("Uni", Icon.UNI), WORKOUTS("Workouts", Icon.WORKOUTS), MEALS("Refeições", Icon.MEALS), NEWS("News", Icon.NEWS)
 }
@@ -256,8 +238,9 @@ private enum class Tab(val label: String, val icon: Icon) {
 /** The screen without the phone's own bars and without the camera's hole, which is at the side when the phone is turned. */
 val freeArea: WindowInsets @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
 
-/** Room the page keeps free at its end, so its last card can scroll clear of the bar. */
-val TAB_BAR_ROOM = 72.dp
+/** Room the page keeps free at its end, so its last card can scroll clear of the bars. */
+val LocalRoomBelow = compositionLocalOf { TAB_BAR_ROOM }
+private val TAB_BAR_ROOM = 72.dp
 
 @Composable
 private fun TabBar(chosen: Tab, onChoose: (Tab) -> Unit, page: GraphicsLayer) {

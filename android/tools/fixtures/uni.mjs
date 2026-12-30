@@ -1,6 +1,7 @@
 // The Uni page as modules/uni/panel.js draws it, as the words on it from top to bottom.
 import { readFileSync } from 'node:fs';
 import { defaultTimetableState, renderUni } from '../../../modules/uni/panel.js';
+import { words } from './words.mjs';
 
 const sample = JSON.parse(readFileSync(new URL('../../../modules/uni/sample/uni.sample.json', import.meta.url)));
 for (const source of Object.values(sample.sources)) delete source.data; // the same classes again
@@ -45,14 +46,12 @@ const odd = {
 };
 const bare = { classes: [], profile: null, finance: { fees: { balance_value: 12, unpaid: [] }, print_balance: '2,00 €' } };
 
-const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
-/** The words between the tags, with the colour and state classes of what they are in. */
-function words(html) {
-  return html.replace(/<svg[\s\S]*?<\/svg>/g, '')
+/** The words of the page, with the colour and state classes of what they are in. */
+function pageWords(html) {
+  return words(html.replace(/<svg[\s\S]*?<\/svg>/g, '')
     .replace(/<div class="u-card u-week"[\s\S]*?<\/section>/, '')   // the same classes once more, for wide screens
     .replace(/<a href="([^"]*)"[^>]*>/g, '\0$1\0')
-    .replace(/<article class="([^"]*)"[^>]*>/g, (_, c) => `\0${c.split(' ').filter((x) => /^(cc|is)-/.test(x)).join(' ')}\0`)
-    .split(/<[^>]*>|\0/).map((t) => t.replace(/\s+/g, ' ').replace(/&\w+;|&#39;/g, (e) => ENTITIES[e]).trim()).filter(Boolean);
+    .replace(/<article class="([^"]*)"[^>]*>/g, (_, c) => `\0${c.split(' ').filter((x) => /^(cc|is)-/.test(x)).join(' ')}\0`));
 }
 
 /** One page for each time and, when given, each day picked in the timetable. */
@@ -62,7 +61,7 @@ export default function uni() {
   const page = (data, now, day) => {
     const at = new Date(now);
     const state = day ? { week: day[0], day: day[1] } : defaultTimetableState(data, at);
-    return { now, day: state.day, words: words(renderUni(data, { now: at, state })) };
+    return { now, day: state.day, words: pageWords(renderUni(data, { now: at, state })) };
   };
   const pages = [
     { data: sample, pages: [page(sample, '2026-09-29T11:20'), page(sample, '2026-10-02T10:05'), page(sample, '2026-09-28T08:29', ['2026-09-28', '2026-10-01']), page(sample, '2027-01-11T09:30')] },
