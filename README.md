@@ -54,7 +54,7 @@
 ### Ask: say it, and it is filled in
 - A chat on every tab turns a sentence in English or Portuguese into entries: *2 eggs and 80 g of oats for breakfast*, *supino 4x8 com 70 kg*, *dentist on Friday at 15:30*. It fills in meals, water, weight, workouts, tasks and events, each with an Undo, and answers *what do I have tomorrow?* from what is saved.
 - It runs on a small open model (Gemma 4 E2B) **on the device**, on its graphics chip through WebGPU: no API key, no cost, and what you type is not sent anywhere. It needs Chrome or Edge and one 2 GB download per device, which survives a pause, a lost connection or a closed tab.
-- **The model only picks the action.** Days, times, distances and amounts are read from the sentence by plain code, foods and exercises are looked up in the app's own lists, and what doesn't add up waits for a tap. Of 144 sentences it had never seen, 133 came out right the first time and 2 saved something they shouldn't have (the same model, run in llama.cpp).
+- **The model only picks the action.** Days, times, distances and amounts are read from the sentence by plain code, foods and exercises are looked up in the app's own lists, and what doesn't add up waits for a tap. Of 144 sentences it had never seen, 133 came out right the first time and 2 saved something they shouldn't have (the same model, run in llama.cpp). Of 50 longer ones that list several things, 43 did (run in LiteRT-LM); for most of the rest, the chat asked or said what was missing.
 
 ### News: stories, topics and a globe
 ![News globe: the top stories pinned where they happened](docs/screenshots/news-globe.png)
