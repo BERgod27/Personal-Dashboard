@@ -27,8 +27,6 @@
     'what do I have tomorrow?'
   ];
 
-  try { localStorage.removeItem('pd.tutor.chat'); } catch (e) { /* storage blocked */ } // the earlier chat with Claude
-
   var unsent = '';                       // a message the page was closed on, back in the box
   var messages = load();                 // { role: 'user', text } or { role: 'tutor', entries, say, ask, show, ... }
   var model = { is: 'unknown', have: 0, size: 0, trouble: '', ms: 0 };
