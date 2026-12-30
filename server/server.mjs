@@ -14,7 +14,6 @@ import { openDb, store as makeStore } from './db.mjs';
 import { hashPassword, verifyPassword, verifyDummy, newToken, sha256, safeEqual, secretBox, rateLimiter, clientIp } from './security.mjs';
 import { syncMoodleIcs, manualClasses, build, forClient } from './uni.mjs';
 import { syncSigarra, isCredentialError } from './sigarra.mjs';
-import { tutorConfig, checkMessages, buildContext, streamAnswer, explainError } from './tutor.mjs';
 import { TYPES, staticPath } from './static.mjs';
 
 const WEB_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -41,9 +40,6 @@ const accountLimit = rateLimiter({ max: 100, windowMs: 15 * 60e3 });
 const syncLimit = rateLimiter({ max: 20, windowMs: 60 * 60e3 });
 const pushLimit = rateLimiter({ max: 30, windowMs: 60 * 60e3 });
 const pushIpLimit = rateLimiter({ max: 60, windowMs: 60 * 60e3 });
-// Each tutor question costs money on the Anthropic account, so they are capped per user.
-const tutorHourLimit = rateLimiter({ max: Number(process.env.TUTOR_PER_HOUR || 40), windowMs: 60 * 60e3 });
-const tutorDayLimit = rateLimiter({ max: Number(process.env.TUTOR_PER_DAY || 200), windowMs: 24 * 60 * 60e3 });
 // Compared against instead of the real hash when a user or key is absent, so the key check
 // takes the same path (and time) whether or not the account exists.
 const DUMMY_KEY_HASH = sha256('local-sync-no-such-key');
@@ -64,6 +60,12 @@ const CSP = [
   "base-uri 'self'",
   "form-action 'self'",
 ].join('; ');
+
+// Ask tutor's language model runs in a worker (js/tutor-worker.js), and a worker follows the
+// policy its own script came with. Only there may WebAssembly run and files come from Hugging
+// Face, where the model is downloaded from; the pages keep the policy above.
+const WORKER = '/js/tutor-worker.js';
+const WORKER_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://huggingface.co https://*.hf.co";
 
 function headers(extra = {}) {
   return {
@@ -133,18 +135,26 @@ async function currentUser(req) {
 
 // ---------------------------------------------------------------- static files
 
-// static.mjs decides which files may be served.
+// static.mjs decides which files may be served. A big file in vendor/ is stored compressed, as
+// name.br, and sent like that: every browser that can use it reads Brotli.
 async function serveStatic(req, res, pathname) {
   const full = staticPath(WEB_ROOT, pathname);
   if (!full) return false;
   try {
-    const st = await stat(full);
+    let file = full, st = await stat(full).catch(() => null);
+    const packed = !st;
+    if (packed) st = await stat(file += '.br');
     if (!st.isFile()) return false;
-    const type = TYPES[extname(full).toLowerCase()];
     const etag = `W/"${st.size}-${Math.floor(st.mtimeMs)}"`;
     if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers({ etag })); res.end(); return true; }
-    res.writeHead(200, headers({ 'content-type': type, etag, 'cache-control': 'no-cache' }));
-    res.end(req.method === 'HEAD' ? undefined : await readFile(full));
+    res.writeHead(200, headers({
+      'content-type': TYPES[extname(full).toLowerCase()], etag,
+      // A folder in vendor/ carries its version in its name, so its files never change.
+      'cache-control': pathname.startsWith('/vendor/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+      ...(packed ? { 'content-encoding': 'br' } : {}),
+      ...(pathname === WORKER ? { 'content-security-policy': WORKER_CSP } : {}),
+    }));
+    res.end(req.method === 'HEAD' ? undefined : await readFile(file));
     return true;
   } catch { return false; }
 }
@@ -190,12 +200,6 @@ async function getNews(force) {
   if (force && news.data && Date.now() - news.at < NEWS_MIN_REFRESH_MS) return news.data;
   if (force || !news.data) return refreshNews();
   if (Date.now() - news.at > maxAge) refreshNews().catch((e) => console.error('[news]', e.message));
-  return news.data;
-}
-
-// The last headlines, without fetching (for the tutor's context).
-async function cachedNews() {
-  await loadSavedNews().catch(() => {});
   return news.data;
 }
 
@@ -446,46 +450,6 @@ async function route(req, res) {
       const { view } = await newsModule();
       return send(res, 200, view(data, url.searchParams));
     } catch (e) { return fail(res, 502, 'News could not be loaded: ' + e.message); }
-  }
-
-  // --- tutor (Claude API; ANTHROPIC_API_KEY must be set on the server)
-  if (path === '/api/tutor' && method === 'GET') {
-    const { configured, model } = tutorConfig();
-    return send(res, 200, { configured, model });
-  }
-  if (path === '/api/tutor' && method === 'POST') {
-    const cfg = tutorConfig();
-    if (!cfg.configured) return send(res, 503, { error: 'The tutor needs an Anthropic API key. Add ANTHROPIC_API_KEY in Render → Environment (see server/README.md).', setup: true });
-    const b = await readJson(req, 128 * 1024);
-    const messages = checkMessages(b.messages);
-    const view = ['today', 'uni', 'workouts', 'meals', 'news'].includes(b.view) ? b.view : null;
-    if (tutorHourLimit.tooMany('tutor:' + user.id) || tutorDayLimit.tooMany('tutor:' + user.id)) {
-      return fail(res, 429, 'That\'s a lot of questions for now. The tutor limit resets within the hour.');
-    }
-    const docs = Object.create(null);
-    for (const d of await S.docs(user.id)) docs[d.key] = d.value;
-    const context = buildContext({ docs, uni: forClient(await S.getServer(user.id, UNI_DATA)), news: await cachedNews() });
-    const abort = new AbortController();
-    res.on('close', () => abort.abort());
-    // One JSON object per line: {t:'text'} chunks, {reset:true}, then {done:true} or {error}.
-    res.writeHead(200, headers({ 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }));
-    const line = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
-    try {
-      for await (const ev of streamAnswer({ apiKey: process.env.ANTHROPIC_API_KEY.trim(), model: cfg.model, effort: cfg.effort, context, messages, view, signal: abort.signal })) {
-        if (ev.type === 'text') line({ t: ev.text });
-        else if (ev.type === 'reset') line({ reset: true });
-        else if (ev.type === 'done') {
-          if (ev.stop === 'refusal') line({ error: 'Claude declined to answer that one. Try rephrasing the question.' });
-          else line({ done: true, stop: ev.stop });
-        }
-      }
-    } catch (e) {
-      if (!abort.signal.aborted) {
-        console.error('[tutor]', e.status || '', e.name || 'error'); // no content: questions are private
-        line({ error: explainError(e) });
-      }
-    }
-    return res.end();
   }
 
   // --- uni

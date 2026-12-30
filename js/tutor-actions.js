@@ -1,0 +1,656 @@
+/*
+ * Ask tutor, the part that does things.
+ *
+ * The small model on the device (js/tutor-worker.js) only picks actions: "log_food, 2 eggs,
+ * breakfast". Everything it returns is checked here against what he actually wrote before it is
+ * saved, because a small model drops an end time, copies a number from the wrong place or gets
+ * "terça" wrong:
+ *   - days, times, distances and amounts are read from his own words where they are there;
+ *   - a number he did not write, or a food or task that cannot be found, is held back and shown
+ *     with a button instead of being saved;
+ *   - nothing here can delete, and everything saved can be undone.
+ *
+ * plan() is pure (tests run it in Node); context(), apply(), undo() and answer() use the app.
+ */
+(function (root) {
+  'use strict';
+
+  /* ---------- what the model is told ---------- */
+
+  var DAY = { type: 'string', description: "'today', 'yesterday', 'tomorrow', a weekday such as 'friday', or a date as YYYY-MM-DD. Default: today" };
+  // Looked up with words from outside, so without the names every object has ("constructor").
+  function map(o) { return Object.assign(Object.create(null), o); }
+  function tool(name, description, props, required) {
+    return { name: name, description: description, parameters: { type: 'object', properties: props, required: required } };
+  }
+  function str(description, list) { var o = { type: 'string' }; if (description) o.description = description; if (list) o.enum = list; return o; }
+  function nr(description, type) { var o = { type: type || 'number' }; if (description) o.description = description; return o; }
+
+  var TOOLS = [
+    tool('log_food', 'Log what the user ate or drank (not water) in the meal diary', {
+      meal: str('', ['breakfast', 'lunch', 'snack', 'dinner']),
+      items: { type: 'array', items: { type: 'object', properties: {
+        food: str(), quantity: nr(), unit: str('piece for counted things, such as 2 eggs or 1 banana', ['g', 'ml', 'piece'])
+      }, required: ['food', 'quantity', 'unit'] } },
+      day: DAY
+    }, ['meal', 'items']),
+    tool('log_sets', 'Log one strength exercise the user did. Call once per exercise', {
+      exercise: str(), sets: nr('', 'integer'), reps: nr('Reps in each set', 'integer'), weight_kg: nr('0 for bodyweight'), day: DAY
+    }, ['exercise', 'sets', 'reps']),
+    tool('log_cardio', 'Log a run, ride, swim or walk', { activity: str(), km: nr(), minutes: nr(), day: DAY }, ['activity']),
+    tool('log_water', 'Log water the user drank. One glass is 250 ml', { ml: nr(), day: DAY }, ['ml']),
+    tool('log_weight', "Log the user's body weight", { kg: nr(), day: DAY }, ['kg']),
+    tool('add_task', 'Add something the user has to do to the task list', { title: str(), due: DAY }, ['title']),
+    tool('complete_task', 'Tick off a task from the open task list that the user says is finished', { title: str() }, ['title']),
+    tool('add_event', 'Add an event with a time to the calendar', {
+      title: str(), day: DAY, start: str('HH:MM, 24-hour'), end: str('HH:MM, 24-hour'), weekly: { type: 'boolean', description: 'true if it repeats every week' }
+    }, ['title', 'day', 'start']),
+    tool('look_up', "Show what is already saved in the dashboard, when the user asks about their own day, tasks, meals, water, weight, workouts or exams", {
+      what: str('', ['schedule', 'tasks', 'deadlines', 'exams', 'food', 'water', 'weight', 'workouts']), day: DAY
+    }, ['what']),
+    tool('ask_detail', 'Use this when the user did or ate something but the food, exercise or other main detail is missing', {}, []),
+    tool('not_possible', 'Use this for everything else: general questions, small talk, how the user feels, and requests to delete, cancel or change things', {}, [])
+  ];
+
+  var SYSTEM = "You fill in Bernardo's personal dashboard. When he says what he did, ate, drank, weighed, finished or has to do, call the matching tools with exactly what he said. " +
+    'Never invent details he did not give. He writes in English or European Portuguese. ' +
+    'Always call exactly the tools that fit; if none of them fits, call not_possible.';
+
+
+  /* ---------- dates ---------- */
+
+  var DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function parse(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function addDays(s, n) { var d = parse(s); d.setDate(d.getDate() + n); return ymd(d); }
+  function weekday(s) { return (parse(s).getDay() + 6) % 7; } // Monday = 0
+  function clock(min) { return pad(Math.floor(min / 60) % 24) + ':' + pad(min % 60); }
+  function mins(hhmm) { var p = hhmm.split(':'); return +p[0] * 60 + +p[1]; }
+  function valid(y, m, d) { var x = new Date(y, m - 1, d); return x.getMonth() === m - 1 && x.getDate() === d; }
+
+  function txt(v) { return typeof v === 'string' || (typeof v === 'number' && isFinite(v)) ? String(v) : ''; } // whatever the model sent
+  // Lower case without accents, the same length as the text, so a match says where it was.
+  function flat(s) {
+    return txt(s).normalize('NFC').replace(/[\u00C0-\u024F]/g, function (c) { return c.normalize('NFD').charAt(0); }).toLowerCase()
+      .replace(/[\u2018\u2019]/g, "'").replace(/[\u2013\u2014]/g, '-').replace(/\u00d7/g, 'x');
+  }
+  function blank(s, at, len) { return s.slice(0, at) + new Array(len + 1).join(' ') + s.slice(at + len); }
+
+  var MONTH_RX = '(jan(?:uary|eiro)?|feb(?:ruary)?|fev(?:ereiro)?|mar(?:ch|co)?|apr(?:il)?|abr(?:il)?|may|maio?|june?|junho|july?|julho|aug(?:ust)?|ago(?:sto)?|sept?(?:ember)?|setembro|oct(?:ober)?|outubro|nov(?:ember|embro)?|dec(?:ember)?|dez(?:embro)?)';
+  function monthOf(w) {
+    var k = { jan: 1, feb: 2, fev: 2, mar: 3, apr: 4, abr: 4, may: 5, mai: 5, jun: 6, jul: 7, aug: 8, ago: 8, sep: 9, set: 9, oct: 10, out: 10, nov: 11, dec: 12, dez: 12 };
+    return k[w.slice(0, 3)];
+  }
+  var DAY_NAMES = {
+    monday: 0, mon: 0, segunda: 0, tuesday: 1, tues: 1, tue: 1, terca: 1, wednesday: 2, wed: 2, quarta: 2, thursday: 3, thurs: 3, thur: 3, thu: 3, quinta: 3,
+    friday: 4, fri: 4, sexta: 4, saturday: 5, sat: 5, sabado: 5, sunday: 6, sun: 6, domingo: 6
+  };
+  var LEAD = '(?:(?:on|by|until|till|before|due|for|in|from|at|para|ate|em|a|o|no|na|nos|nas|ao|aos|as|dia|de|do|da|this|esta|este|the) )*';
+
+  /* Every day named in the message: where it is and what it says. */
+  function findDates(low) {
+    var found = [], rest = low;
+    function scan(rx, make) {
+      rest = rest.replace(new RegExp(rx, 'g'), function () {
+        var m = [].slice.call(arguments), at = m[m.length - 2], hit = make(m);
+        if (!hit) return m[0];
+        hit.at = at; hit.len = m[0].length;
+        found.push(hit);
+        return blank(m[0], 0, m[0].length);
+      });
+    }
+    var D2 = '(\\d{1,2})(?:st|nd|rd|th)?';
+    scan('\\b' + LEAD + '(\\d{4})-(\\d{2})-(\\d{2})\\b', function (m) { return valid(+m[1], +m[2], +m[3]) && { y: +m[1], m: +m[2], d: +m[3] }; });
+    scan('\\b' + LEAD + D2 + ' (?:de |of )?' + MONTH_RX + '\\b(?:(?:,| de)? (\\d{4})\\b)?', function (m) { return valid(+m[3] || 2028, monthOf(m[2]), +m[1]) && { y: +m[3] || null, m: monthOf(m[2]), d: +m[1] }; });
+    scan('\\b' + LEAD + MONTH_RX + ' (?:the )?' + D2 + '\\b(?:,? (\\d{4})\\b)?', function (m) { return valid(+m[3] || 2028, monthOf(m[1]), +m[2]) && { y: +m[3] || null, m: monthOf(m[1]), d: +m[2] }; });
+    scan('\\b(' + LEAD + ')(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?\\b', function (m) {
+      if (/^(ate )?$/.test(m[1]) && /^[123]$/.test(m[2]) && /^[234]$/.test(m[3])) return null; // 1/2 litre, "ate 3/4 of a pizza"
+      return valid(+m[4] || 2028, +m[3], +m[2]) && { y: m[4] ? (+m[4] < 100 ? 2000 + +m[4] : +m[4]) : null, m: +m[3], d: +m[2] };
+    });
+    scan('\\b' + LEAD + '(?:day after tomorrow|depois de amanha)\\b', function () { return { days: 2 }; });
+    scan('\\b(?:the )?(?:day before yesterday|anteontem|antes de ontem)\\b', function () { return { days: -2 }; });
+    scan('\\b' + LEAD + '(?:tomorrow|tmrw?|amanha)(?: (?:morning|afternoon|evening|night|de manha|a tarde|a noite))?\\b', function () { return { days: 1 }; });
+    scan('\\b(?:yesterday(?: (?:morning|afternoon|evening|night))?|last night|ontem(?: (?:de manha|a tarde|a noite))?)\\b', function () { return { days: -1 }; });
+    scan('\\b(?:until |by |ate |para )?(?:today|tonight|hoje(?: (?:de manha|a tarde|a noite))?|this (?:morning|afternoon|evening)|esta (?:manha|tarde|noite)|later today|later on|mais logo|logo a (?:tarde|noite))\\b', function () { return { days: 0 }; });
+    scan('\\b(?:in|daqui a|dentro de|em) (\\d{1,2}|two|three|dois|duas|tres) (?:days|dias)\\b', function (m) { return { days: count(m[1]) }; });
+    scan('\\b(?:in a week|daqui a uma semana)\\b', function () { return { days: 7 }; });
+    scan('\\b(?:ha )?(\\d{1,2}|two|three|dois|duas|tres) (?:days ago|dias atras)\\b|\\bha (\\d{1,2}|dois|tres) dias\\b', function (m) { return { days: -count(m[1] || m[2]) }; });
+    // Weekdays. "Segunda", "quarta"... also mean second, fourth: "a segunda série" is no Monday.
+    scan('\\b((?:(?:on|by|until|till|before|due|for|this|next|last|past|every|each|todas|todos|as|aos|a|o|na|no|nas|nos|ao|ate|para|de|da|do|das|dos|esta|este|proxima|proximo|cada) )*)' +
+      '(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tues|thurs|thur|mon|tue|wed|thu|fri|sat|sun|segunda|terca|quarta|quinta|sexta|sabado|domingo)(s?)(?:[- ]feiras?)?\\b' +
+      '(?! (?:serie|vez|parte|fase|ficha|tentativa|volta|edicao))((?: (?:passad[ao]|que vem))?)', function (m) {
+      if (/^(sat|sun)$/.test(m[2]) && !/(on|by|this|next|last|every|each|until) $/.test(m[1])) return null;
+      var weekly = /\b(every|each|todas|todos|cada)\b/.test(m[1]) || (m[3] === 's' && !/(tue|thur)$/.test(m[2]));
+      return { wd: DAY_NAMES[m[2]], weekly: weekly, mod: /\b(next|proxim[ao])\b/.test(m[1]) || /que vem/.test(m[4]) ? 'next' : /\b(last|past)\b/.test(m[1]) || /passad/.test(m[4]) ? 'last' : null };
+    });
+    scan('\\b(?:(?:on|by|until|due|no|ate|ate ao|ao|para o) )*dia (\\d{1,2})\\b', function (m) { return +m[1] >= 1 && +m[1] <= 31 && { d: +m[1] }; });
+    scan('\\b(?:(?:on|by|until|due|before) )*(?:the )?(\\d{1,2})(?:st|nd|rd|th)\\b', function (m) { return +m[1] >= 1 && +m[1] <= 31 && { d: +m[1] }; });
+    found.sort(function (a, b) { return a.at - b.at; });
+    return { list: found, rest: rest };
+  }
+
+  /* The calendar date a found day stands for. past: he is logging something, so it already happened. */
+  function resolve(f, today, past) {
+    var d;
+    if (f.days != null) return addDays(today, f.days);
+    if (f.wd != null) {
+      var ahead = (f.wd - weekday(today) + 7) % 7;
+      if (f.mod === 'last' || (past && f.mod !== 'next')) return addDays(today, -((7 - ahead) % 7 || (f.mod === 'last' ? 7 : 0)));
+      return addDays(today, ahead || (f.mod === 'next' ? 7 : 0));
+    }
+    var y = +today.slice(0, 4), m = +today.slice(5, 7);
+    if (f.m) {
+      if (f.y) return ymd(new Date(f.y, f.m - 1, f.d));
+      d = ymd(new Date(y, f.m - 1, f.d));
+      if (!past && d < today) d = ymd(new Date(y + 1, f.m - 1, f.d));
+      if (past && d > today) d = ymd(new Date(y - 1, f.m - 1, f.d));
+      return d;
+    }
+    // Only a day of the month: the next one, or the last one when logging.
+    for (var i = 0; i < 3; i++) {
+      var step = past ? -i : i, first = new Date(y, m - 1 + step, 1);
+      if (!valid(first.getFullYear(), first.getMonth() + 1, f.d)) continue;
+      d = ymd(new Date(first.getFullYear(), first.getMonth(), f.d));
+      if (past ? d <= today : d >= today) return d;
+    }
+    return today;
+  }
+
+  /* ---------- times ---------- */
+
+  var T = '(\\d{1,2})(?:[:h.](\\d{2})(?!\\d)|( ?h(?:oras?|rs?)?\\b| horas?\\b))?(?: ?(am|pm|a\\.m\\.|p\\.m\\.)(?![a-z]))?';
+  var PART = '(?: (da manha|da tarde|da noite|in the morning|in the afternoon|in the evening|at night))?';
+  function hour(h, m, ap, part) {
+    h = +h; m = m ? +m : 0;
+    var pm = /^p/.test(ap || '') || /tarde|noite|afternoon|evening|night/.test(part || '');
+    if (pm && h < 12) h += 12;
+    if (/^a/.test(ap || '') && h === 12) h = 0;
+    return h > 24 || m > 59 || (h === 24 && m) ? null : clock((h % 24) * 60 + m);
+  }
+
+  /* Clock times in the message: { start, end, at, len, sure }. sure: written like a time, not a bare "14-16". */
+  function findTimes(rest) {
+    var out = [], m, rx = new RegExp('(^|[^\\w/.,-])((?:from|between|das|entre as|de|desde as) )?' + T + PART + ' ?(-|to|until|till|ate as|ate|as|e as|and) ?' + T + PART + '(?![\\w/])', 'g');
+    while ((m = rx.exec(rest))) {
+      var lead = m[2], sure = !!(m[4] || m[5] || m[6] || m[10] || m[11] || m[12]) || (!!lead && !/^de /.test(lead));
+      var a = hour(m[3], m[4], m[6] || (m[12] && +m[3] < 12 && +m[3] <= +m[9] ? m[12] : ''), m[7]), b = hour(m[9], m[10], m[12], m[13]);
+      var before = rest.slice(0, m.index + m[1].length);
+      if (!a || !b || /(x|sets?|series|reps?|chapters?|capitulos?|cap|pages?|paginas?|pag|exercises?|exercicios?|questions?|perguntas?|problems?) ?$/.test(before)) { rx.lastIndex = m.index + m[1].length + 1; continue; }
+      if (!sure && !(m[8] === '-' && +m[3] >= 6 && +m[9] > +m[3])) { rx.lastIndex = m.index + m[1].length + 1; continue; }
+      // "from 2 to 4" is the afternoon; "9 to 11" stays the morning.
+      if (!m[6] && !m[12] && !m[4] && !m[5] && !m[7] && +m[3] >= 1 && +m[3] <= 6 && +m[9] <= 11) { a = clock(mins(a) + 720); b = clock(mins(b) + 720); }
+      out.push({ start: a, end: b, at: m.index + m[1].length, len: m[0].length - m[1].length, sure: sure });
+      rest = blank(rest, m.index + m[1].length, m[0].length - m[1].length);
+    }
+    var one = new RegExp('(^|[^\\w/.,-])((?:(?:at|as|pelas|by|around|la para as|@) ?)?)' + T + PART + '(?![\\w/:]|[.,]\\d)', 'g');
+    while ((m = one.exec(rest))) {
+      var led = /\S/.test(m[2]), marked = !!(m[4] || m[6]), h = /h$/.test((m[5] || '').trim());
+      // 2h or "3 horas" alone is how long, not when; so is anything after "for".
+      var isTime = marked || (led && !/^ ?(kg|g|ml|km|min|%|x|reps?|sets?|series)/.test(rest.slice(m.index + m[0].length))) || (h && +m[3] >= 6);
+      if (/(for|durante|por|x|in|em) ?$/.test(rest.slice(0, m.index + m[1].length)) && !m[6]) isTime = false;
+      if (m[4] && !led && !m[6] && /\./.test(m[0]) ) isTime = false; // 7.30 on its own is a number
+      var t = isTime && hour(m[3], m[4], m[6], m[7]);
+      if (!t) continue;
+      if (led && !m[4] && !m[5] && !m[6] && !m[7] && +m[3] >= 1 && +m[3] <= 6) t = clock(mins(t) + 720); // "at 3" is the afternoon
+      out.push({ start: t, end: null, at: m.index + m[1].length, len: m[0].length - m[1].length, sure: true });
+      rest = blank(rest, m.index + m[1].length, m[0].length - m[1].length);
+    }
+    rest = rest.replace(/\b(?:at |ao )?(noon|midday|meio-dia|meio dia|midnight|a meia-noite|meia-noite|meia noite)\b/g, function (all, w, at) {
+      out.push({ start: /noon|midday|dia/.test(w) ? '12:00' : '00:00', end: null, at: at, len: all.length, sure: true });
+      return blank(all, 0, all.length);
+    });
+    out.sort(function (a, b) { return a.at - b.at; });
+    return { list: out, rest: rest };
+  }
+
+  /* ---------- numbers ---------- */
+
+  var WORDS = map({
+    a: 1, an: 1, one: 1, two: 2, couple: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, dozen: 12, fifteen: 15, twenty: 20, thirty: 30, half: 0.5, quarter: 0.25,
+    um: 1, uma: 1, dois: 2, duas: 2, par: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, duzia: 12, quinze: 15, vinte: 20, trinta: 30, meio: 0.5, meia: 0.5
+  });
+  function toNum(s) { var n = parseFloat(String(s).replace(',', '.')); return isFinite(n) ? n : null; }
+  function count(w) { return w == null ? null : WORDS[w] != null ? WORDS[w] : toNum(w); }
+  function num(v) { return typeof v === 'number' ? (isFinite(v) ? v : null) : v == null || v === '' ? null : toNum(v); }
+
+  function findNumbers(low) {
+    var out = [];
+    low.replace(/(\d+)\/(\d+)|\d+(?:[.,]\d+)?/g, function (m, a, b) { if (a) { out.push(+a / +b, +a, +b); } else out.push(toNum(m)); return m; });
+    low.replace(/[a-z]+/g, function (w) { if (WORDS[w] != null) out.push(WORDS[w]); return w; });
+    if (/\b(and a half|e meio|e meia)\b/.test(low)) out.slice().forEach(function (n) { out.push(n + 0.5); });
+    return out;
+  }
+  var N = '(\\d+(?:[.,]\\d+)?|half an?|half|one|an?|two|three|four|five|six|um|uma|dois|duas|tres|quatro|cinco|seis|meio|meia)';
+  function amount(w) { return /^half/.test(w) ? 0.5 : count(w); }
+
+  // Millilitres of water: "1.5l", "meio litro", "2 glasses", "um copo".
+  function readWater(low, glass) {
+    var total = 0, hit = false;
+    function add(rx, each) {
+      low = low.replace(new RegExp(rx, 'g'), function (all, n, half) { total += amount(n) * each + (typeof half === 'string' ? each / 2 : 0); hit = true; return ' '; });
+    }
+    add('\\b' + N + ' ?(?:l|lt|litros?|litres?|liters?)\\b( e meio| and a half)?', 1000);
+    add('\\b' + N + ' ?ml\\b', 1);
+    add('\\b' + N + ' ?cl\\b', 10);
+    add('\\b' + N + ' (?:big |large |small |more |mais )?(?:glass|glasses|copos?|cups?)\\b', glass);
+    add('\\b' + N + ' (?:big |large |small |more )?(?:bottles?|garrafas?|garrafinhas?)\\b', 500);
+    return hit ? Math.round(total) : null;
+  }
+  function readKm(low) {
+    var m = low.match(/(\d+(?:[.,]\d+)?) ?(?:k|kms?|quilometros?|kilomet(?:er|re)s?)\b/);
+    if (m) return toNum(m[1]);
+    m = low.match(/(\d+(?:[.,]\d+)?) ?(?:miles?|mi|milhas?)\b/);
+    if (m) return Math.round(toNum(m[1]) * 160.934) / 100;
+    m = low.match(/(\d{3,5}) ?(?:m|metros?|met(?:er|re)s)\b/);
+    if (m) return +m[1] / 1000;
+    return /\bhalf marathon|meia maratona\b/.test(low) ? 21.1 : null;
+  }
+  function readMinutes(low) {
+    var m = low.match(/\b(\d{1,2}|an?|one|uma|two|duas) ?(?:h|hours?|horas?|hrs?)\b(?: ?(?:e|and)? ?(\d{1,2}|a half|meia)\b ?(?:m|min|mins|minutes|minutos)?)?/) || low.match(/\b(\d{1,2})h(\d{2})\b/);
+    if (m) return count(m[1]) * 60 + (m[2] ? (/half|meia/.test(m[2]) ? 30 : +m[2]) : 0);
+    if (/\b(hora e meia|hour and a half)\b/.test(low)) return 90;
+    if (/\b(half an hour|half hour|meia hora)\b/.test(low)) return 30;
+    m = low.match(/(\d{1,3}):(\d{2})\b/);
+    if (m) return Math.round((+m[1] + +m[2] / 60) * 10) / 10;
+    m = low.match(/(\d+(?:[.,]\d+)?) ?(?:m|min|mins|minutes?|minutos?)\b/);
+    return m ? toNum(m[1]) : null;
+  }
+
+  /* ---------- the message, read once ---------- */
+
+  var MEALS = [
+    ['breakfast', /\b(breakfast|pequeno[- ]almoco|cafe da manha|brekkie)\b/g],
+    ['lunch', /\b(lunch|almoco|almocei|almocar|almocamos)\b/g],
+    ['snack', /\b(snack|snacks|lanche|lanchei|lanchar|ceia)\b/g],
+    ['dinner', /\b(dinner|supper|jantar|jantei|jantamos)\b/g]
+  ];
+  function read(text) {
+    var low = flat(text), rest = low, meals = [];
+    MEALS.forEach(function (m) {
+      rest = rest.replace(m[1], function (w) { if (meals.indexOf(m[0]) === -1) meals.push(m[0]); return blank(w, 0, w.length); });
+    });
+    var days = findDates(low), times = findTimes(days.rest);
+    return {
+      text: String(text).normalize('NFC'), low: low, meals: meals, dates: days.list, times: times.list, bare: times.rest,
+      weekly: /\b(weekly|every week|todas as semanas|semanal|semanalmente)\b/.test(low) || days.list.some(function (d) { return d.weekly; }),
+      numbers: findNumbers(low),
+      deleting: /\b(delete|remove|erase|clear|undo|cancel|apaga|apagar|apague|elimina|eliminar|remover|limpa|limpar|cancela|cancelar|desmarca|desmarcar|tira|retira)\b/.test(low),
+      negative: /\b(not|never|didn't|didnt|haven't|havent|don't|dont|won't|wont|can't|cant|skipped|nao|nunca|nem)\b/.test(low)
+    };
+  }
+  function wrote(r, n) { return r.numbers.some(function (x) { return Math.abs(x - n) < 0.0011; }); }
+
+  /*
+   * Which day an action is on. His own words win over the model's answer; with several days in one
+   * message, the model says which of them. alone: this is the only kind of action in the message.
+   */
+  function dayOf(given, r, env, past, alone) {
+    var said = r.dates.map(function (d) { return resolve(d, env.today, past); });
+    var g = given == null || given === '' ? null : findDates(flat(given)).list[0];
+    var other = g && g.days !== 0; // the model saw a day here, even if it got it wrong
+    if (!said.length) return null;
+    if (said.length === 1) return alone || other ? said[0] : null;
+    var model = g && resolve(g, env.today, past);
+    return model && said.indexOf(model) !== -1 ? model : other ? said[0] : null;
+  }
+
+  /* ---------- titles ---------- */
+
+  // The words said to the app, not about the thing: "remind me to", "add a task:", "marca".
+  var POLITE = '^(?:(?:please|por favor|hey|ola|oi|and|e|also|ok|then|depois),? )*(?:(?:can|could) you |podes )?';
+  var MUST = "(?:(?:i|we) (?:have|need|must|gotta|got|want|should)(?: to)? (?:(?:a|an) (?!lot))?|i've got (?:to |an? )?|i'?m going to |i am going to |need to |have to |gotta |" +
+    'tenho (?:de |que |um |uma )?|preciso de |devo |vou (?:ter (?:um |uma )?)?|remind me (?:to |of |about |that )?|lembra-?me (?:de |que tenho de |do |da )?)';
+  var ADD = 'add|adiciona|mete|poe|regista|anota|apontar?', MAKE = ADD + '|create|new|put|make|schedule|book|set up|cria|marca|agenda|nova|novo';
+  var ITEM = '(?:task|to ?do|event|reminder|tarefa|evento|lembrete)s?\\b(?: (?:to|for|called|para|de))? ?:? ?';
+  function verbs(list) { return '(?:' + list + ')(?: me)?:? (?:(?:a|an|the|my|um|uma|o|os|as|meu|minha|new|nova|novo|this) )*'; }
+  // "Make a cake" is a task as it stands; "make an event" and "marca reunião às 10h" are not.
+  var COMMAND = {}; // by what it is a title for
+  [['task', ADD], ['event', MAKE]].forEach(function (k) {
+    COMMAND[k[0]] = new RegExp(POLITE + '(?:' + MUST + '*(?:' + verbs(MAKE) + ')?' + ITEM + MUST + '*|' + MUST + '+|' + verbs(k[1]) + ')');
+  });
+  var EDGE = /^[\s,.;:!?-]+|[\s,.;:!?-]+$/g;
+  var LOOSE_END = /(?:\s|^)(?:on|at|by|until|till|from|for|in|to|and|the|em|no|na|ate|para|as|a|o|das|dos|de|da|do|e|ao|every|each|todas|todos)$/i;
+
+  /* What is left of his words once the days, times and "remind me to" are out. */
+  function titleFrom(r, kind) {
+    var t = r.text, low = r.low;
+    r.dates.concat(r.times).sort(function (a, b) { return b.at - a.at; }).forEach(function (s) {
+      t = t.slice(0, s.at) + ' ' + t.slice(s.at + s.len); low = low.slice(0, s.at) + ' ' + low.slice(s.at + s.len);
+    });
+    // Collapse both the same way, so positions still match.
+    var a = '', b = '', space = true;
+    for (var i = 0; i < t.length; i++) {
+      var sp = /\s/.test(t[i]);
+      if (sp && space) continue;
+      a += sp ? ' ' : t[i]; b += sp ? ' ' : low[i]; space = sp;
+    }
+    var m = b.match(COMMAND[kind]);
+    if (m && m[0].length < b.trim().length) a = a.slice(m[0].length);
+    return tidyTitle(a);
+  }
+  function tidyTitle(t) {
+    t = String(t || '').replace(/\b(weekly|every week|todas as semanas|semanalmente)\b/i, ' ').replace(/\s+/g, ' ').replace(EDGE, '')
+      .replace(/ (?:(?:to|on) (?:the|my) (?:to-?do |task |shopping )?list|(?:à|na|para a) (?:minha )?lista(?: de (?:tarefas|compras))?)$/i, '');
+    var before;
+    do { before = t; t = t.replace(LOOSE_END, '').replace(EDGE, ''); } while (t !== before);
+    return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
+  }
+  var SMALL = /^(the|and|for|with|from|que|com|para|dos|das|uma|por|meu|minha|meus|minhas|you|your|his|her|new|task|event)$/;
+  function wordsOf(s) { return flat(s).split(/[^a-z0-9]+/).filter(function (w) { return w.length > 2 && !SMALL.test(w); }); }
+  function same(a, b) { var n = Math.min(4, a.length, b.length); return n >= 3 && a.slice(0, n) === b.slice(0, n); }
+  // How much of a title comes from his own words, 0 to 1. The model may tidy a title, not swap it.
+  function overlap(title, text) {
+    var w = wordsOf(title), t = wordsOf(text);
+    if (!w.length) return 0;
+    return w.filter(function (x) { return t.some(function (y) { return same(x, y); }); }).length / w.length;
+  }
+  function pickTitle(given, r, kind, alone) {
+    var t = txt(given).trim(), low = flat(t), m = low.match(COMMAND[kind]);
+    if (m && m[0].length < low.length) t = t.slice(m[0].length);
+    // Days and times belong in their own fields.
+    var d = findDates(flat(t)), h = findTimes(d.rest);
+    d.list.concat(h.list).sort(function (a, b) { return b.at - a.at; }).forEach(function (s) { t = t.slice(0, s.at) + ' ' + t.slice(s.at + s.len); });
+    t = tidyTitle(t);
+    var own = alone ? titleFrom(r, kind) : '';
+    if (t && overlap(t, r.text) >= 0.5) return t;
+    return own || t;
+  }
+
+  /* ---------- actions from the model, checked ---------- */
+
+  var KIND = map({ log_food: 'food', log_sets: 'sets', log_cardio: 'cardio', log_water: 'water', log_weight: 'weight', add_task: 'task', complete_task: 'done', add_event: 'event' });
+  var SLOT_NAMES = map({ breakfast: 'Breakfast', lunch: 'Lunch', snack: 'Snack', dinner: 'Dinner' });
+
+  function slotOf(given, r, env, date, alone) {
+    if (r.meals.length === 1) return r.meals[0];
+    if (r.meals.length > 1) return r.meals.indexOf(given) !== -1 ? given : r.meals[0];
+    if (date !== env.today) return /\b(last night|ontem a noite)\b/.test(r.low) ? 'dinner' : SLOT_NAMES[given] ? given : 'snack';
+    // He did not say which meal: keep the model's guess unless the clock rules it out.
+    var h = /\b(this morning|esta manha|hoje de manha)\b/.test(r.low) ? 9 * 60 : env.now;
+    var fits = h < 11 * 60 ? ['breakfast', 'snack'] : h < 15 * 60 + 30 ? ['lunch', 'snack'] : h < 18 * 60 + 30 ? ['snack'] : ['dinner', 'snack'];
+    return fits.indexOf(given) !== -1 ? given : fits[0];
+  }
+
+  /* What he wrote around a food, up to the items next to it: { before: "2 fatias de ", all: "2 fatias de pao" }. */
+  var NEXT_ITEM = /,(?!\d)|\+|;|:|\bwith\b|\bcom\b|\band\b(?! a half)|\be\b(?! mei)|\bhad\b|\bcomi\b/;
+  function around(name, r) {
+    var key = wordsOf(name)[0], at = key ? r.low.indexOf(key.length > 4 ? key.slice(0, key.length - 1) : key) : -1;
+    if (at < 0) return { before: '', all: '' };
+    var before = r.low.slice(Math.max(0, at - 40), at).split(NEXT_ITEM).pop();
+    return { before: before, all: before + r.low.slice(at).split(NEXT_ITEM)[0] };
+  }
+
+  function foodEntries(a, r, env, out, alone) {
+    var date = dayOf(a.day, r, env, true, alone) || env.today;
+    var slot = slotOf(a.meal, r, env, date, alone);
+    var items = Array.isArray(a.items) ? a.items : a.items && typeof a.items === 'object' ? [a.items] : a.food ? [a] : [];
+    items = items.map(function (it) {
+      var name = txt((it && (it.food || it.name)) || it).trim();
+      return { name: name, quantity: num(it && it.quantity), unit: it && it.unit, words: around(name, r) };
+    }).filter(function (it) { return it.name; });
+    function says(it, n) { return findNumbers(it.words.all).indexOf(n) !== -1; }
+    items.forEach(function (it) {
+      var name = it.name, n = it.quantity, unit = /^(g|ml)$/.test(it.unit) ? it.unit : 'piece';
+      // "150 g of pasta and broccoli" is not 150 g of broccoli.
+      if (n !== 1 && it.words.all && !says(it, n) && items.some(function (o) { return says(o, n); })) n = null;
+      if (/^(water|agua|glass of water|copo de agua)s?$/.test(flat(name))) {
+        waterEntry({ ml: unit === 'piece' ? (n || 1) * env.glass : n, day: a.day }, r, env, out, alone);
+        return;
+      }
+      var sure = true;
+      if (n == null || n <= 0) { n = 1; unit = 'piece'; }
+      if (unit !== 'piece') {
+        var from = r.low.match(new RegExp('(^|[^\\d.,])' + String(n).replace('.', '[.,]') + ' ?(kg|cl|l|litros?|litres?|liters?)\\b'));
+        if (from) n = n * (from[2] === 'cl' ? 10 : 1000);                       // 0.5 kg, 33 cl
+        else if (!wrote(r, n)) sure = wrote(r, n / 1000) || wrote(r, n / 10) && /\bcl\b/.test(r.low);
+        // "2 eggs" sometimes comes back as 2 g.
+        if (n < 10 && !new RegExp(String(n).replace('.', '[.,]') + ' ?(g|gr|grams?|gramas?|ml)\\b').test(r.low)) unit = 'piece';
+      }
+      if (unit === 'piece') sure = n === 1 || wrote(r, n);
+      env.findFood(name, unit).forEach(function (hit, i) {
+        var c = i ? 1 : n, u = i ? 'piece' : unit; // "toast with butter": the amount is the toast's
+        var e = { type: 'food', data: { date: date, slot: slot, count: c, unit: u } };
+        function fill(food, own) {
+          var g = u === 'piece' ? env.gramsFor(food, c, i ? '' : it.words.before, own) : c;
+          return { food: food.id, name: food.name, grams: g, kcal: Math.round((food.kcal || 0) * g / 100) };
+        }
+        if (hit.food) {
+          Object.assign(e.data, fill(hit.food, hit.grams));
+          if (!overlap(name, r.text)) e.hold = MEANT;
+          else if (!sure || e.data.grams > 3000) e.hold = 'I’m not sure about the amount.';
+        } else {
+          e.data.name = hit.text.charAt(0).toUpperCase() + hit.text.slice(1);
+          e.hold = '“' + e.data.name + '” is not in your food list.' + (hit.options.length ? ' Is it one of these?' : '');
+          e.options = hit.options.map(function (f) { return fill(f, null); });
+          e.missing = 'food';
+        }
+        out.entries.push(e);
+      });
+    });
+    if (!items.length) out.ask = out.ask || questionFor(r);
+  }
+
+  // The model may word a thing its own way ("run" for "ran"), but it has to be in the message.
+  var MEANT = 'Is this what you meant?';
+  function mentions(name, ex, r, env) {
+    return overlap(name, r.text) > 0 || r.low.split(/[^a-z0-9]+/).some(function (w) { var x = w.length > 2 && env.findExercise(w); return x && x.known && x.name === ex.name; });
+  }
+
+  function setsEntry(a, r, env, out, alone, sole) {
+    var ex = env.findExercise(txt(a.exercise));
+    if (!ex) { out.ask = out.ask || 'Which exercise was it?'; return; }
+    if (ex.cardio && !num(a.weight_kg) && (!num(a.reps) || readMinutes(r.low) || readKm(r.low))) return cardioEntry({ activity: a.exercise, day: a.day }, r, env, out, alone, sole);
+    if (!r.numbers.length) { if (!r.negative) out.ask = out.ask || 'How many sets and reps, and with what weight?'; return; }
+    var sets = Math.round(num(a.sets) || 1), reps = Math.round(num(a.reps) || 0), kg = num(a.weight_kg);
+    var e = { type: 'sets', data: { date: dayOf(a.day, r, env, true, alone) || env.today, exercise: ex.name, sets: sets, reps: reps, weight: kg || 0 } };
+    var pounds = /\d ?(lbs?|pounds?|libras?)\b/.test(r.low) && !/\d ?(kgs?|quilos?|kilos?)\b/.test(r.low);
+    if (kg && pounds !== (env.unit === 'lb')) e.data.weight = Math.round((pounds ? kg / 2.20462 : kg * 2.20462) * 2) / 2;
+    if (!mentions(a.exercise, ex, r, env)) e.hold = MEANT;
+    else if (!reps) { e.hold = 'How many reps in each set?'; e.need = { field: 'reps', unit: 'reps' }; }
+    else if (kg == null && !ex.bodyweight && !/\b(bodyweight|body weight|peso corporal|sem peso|peso do corpo)\b/.test(r.low)) { e.hold = 'What weight?'; e.need = { field: 'weight', unit: env.unit }; }
+    else if ((sets > 1 && !wrote(r, sets)) || !wrote(r, reps) || (kg && !wrote(r, kg)) || sets > 20 || reps > 200) e.hold = 'Check these numbers before I add them.';
+    out.entries.push(e);
+  }
+
+  function cardioEntry(a, r, env, out, alone, sole) {
+    var ex = env.findExercise(txt(a.activity)) || { name: 'Running', known: true };
+    // "walk with the dog": one of the words says it.
+    if (!ex.known) flat(a.activity).split(/[^a-z]+/).forEach(function (w) { var x = env.findExercise(w); if (!ex.known && x && x.known && x.cardio) ex = x; });
+    var km = num(a.km), min = num(a.minutes);
+    if (sole) { km = readKm(r.low) || km; min = readMinutes(r.low) || min; }
+    var e = { type: 'cardio', data: { date: dayOf(a.day, r, env, true, alone) || env.today, exercise: ex.name, km: km || null, min: min || null } };
+    if (!mentions(a.activity, ex, r, env)) e.hold = MEANT;
+    else if (!km && !min) { e.hold = 'How long was it?'; e.need = { field: 'min', unit: 'min' }; }
+    else if ((km && km !== readKm(r.low) && !wrote(r, km)) || (min && min !== readMinutes(r.low) && !wrote(r, min) && !wrote(r, min / 60)) || km > 400 || min > 1440) e.hold = 'Check these numbers before I add them.';
+    out.entries.push(e);
+  }
+
+  function waterEntry(a, r, env, out, alone) {
+    var said = readWater(r.low, env.glass), ml = said || num(a.ml);
+    if (!ml) { out.ask = out.ask || 'How much water?'; return; }
+    var e = { type: 'water', data: { date: dayOf(a.day, r, env, true, alone) || env.today, ml: Math.round(ml) } };
+    if (!ABOUT.water.test(r.low)) e.hold = 'Was this water?';
+    else if ((!said && !wrote(r, ml) && !wrote(r, ml / 1000)) || ml > 5000 || ml < 20) e.hold = 'Check the amount before I add it.';
+    out.entries.push(e);
+  }
+
+  function weightEntry(a, r, env, out, alone) {
+    var kg = num(a.kg);
+    if (!kg) { out.ask = out.ask || 'What did the scale say?'; return; }
+    var e = { type: 'weight', data: { date: dayOf(a.day, r, env, true, alone) || env.today, kg: Math.round(kg * 10) / 10 } };
+    if (!wrote(r, kg) || kg < 30 || kg > 250) e.hold = 'Check the number before I add it.';
+    else if (env.weight && Math.abs(kg - env.weight) > env.weight * 0.08) e.hold = 'Your last weight was ' + env.weight + ' kg. Is this right?';
+    out.entries.push(e);
+  }
+
+  function taskEntry(a, r, env, out, alone) {
+    var time = r.times.filter(function (t) { return t.sure || r.dates.length; })[0];
+    // A task with a clock time is an event, as in Quick add.
+    if (alone === 'only' && time) return eventEntry({ title: a.title, day: a.due }, r, env, out, alone);
+    var title = pickTitle(a.title, r, 'task', alone === 'only');
+    if (!title) { out.ask = out.ask || 'What do you have to do?'; return; }
+    var e = { type: 'task', data: { title: title, due: dayOf(a.due, r, env, false, alone) } };
+    if (env.tasks.some(function (t) { return flat(t.title) === flat(title); })) e.hold = 'This is already on your list.';
+    else if (!overlap(title, r.text)) e.hold = MEANT;
+    else if (r.deleting && /^(delete|remove|erase|clear|cancel|undo|apaga|elimina|limpa|cancela|desmarca|tira)/.test(flat(title)) && !/\b(remind|task|need to|have to|lembra|tarefa|tenho de|preciso)\b/.test(r.low)) e.hold = 'I can’t cancel or delete things. Add it as a task instead?';
+    out.entries.push(e);
+  }
+
+  function doneEntry(a, r, env, out) {
+    var given = txt(a.title), best = null, top = 0;
+    env.tasks.forEach(function (t) {
+      var score = flat(t.title) === flat(given) ? 2 : Math.max(overlap(given, t.title) * overlap(t.title, given), 0);
+      score += overlap(t.title, r.text) * 0.5;
+      if (score > top) { top = score; best = t; }
+    });
+    if (!best || top < 0.5) { out.say = out.say || 'I couldn’t find “' + (tidyTitle(given) || 'that') + '” on your task list.'; return; }
+    if (out.entries.some(function (e) { return e.type === 'done' && e.data.id === best.id; })) return;
+    out.entries.push({ type: 'done', data: { id: best.id, title: best.title } });
+  }
+
+  /*
+   * "Bought the running shoes" when "Buy running shoes" is on the list. The model never sees the
+   * list, so it can't know that this finishes a task.
+   */
+  var FINISHED = /\b(already|done|finished|bought|sent|paid|made|did|got|took|wrote|read|[a-z]+[^\We]ed|ja|feito|feita|[a-z]{2,}ei|fiz|fui|vi|li|dei|pus|trouxe|escrevi|respondi|imprimi|resolvi|recebi|corrigi|consegui|vendi|pedi|devolvi)\b/;
+  var STILL_TO_DO = /\b(need to|have to|must|should|remind|going to|will|want to|tenho de|tenho que|preciso|devo|lembra|vou|quero|falta|faltam)\b/;
+  function finished(r, env) {
+    if (!FINISHED.test(r.low) || STILL_TO_DO.test(r.low) || r.negative || /\?/.test(r.low)) return null;
+    var best = null, top = 0;
+    env.tasks.forEach(function (t) {
+      var score = overlap(t.title, r.text);
+      if (score > top) { top = score; best = t; }
+    });
+    if (top < 0.5) return null;
+    var e = { type: 'done', data: { id: best.id, title: best.title } };
+    if (top < 0.6) e.hold = 'Did you finish this?';
+    return e;
+  }
+
+  function eventEntry(a, r, env, out, alone) {
+    var title = pickTitle(a.title, r, 'event', alone === 'only');
+    if (!title) { out.ask = out.ask || 'What is the event?'; return; }
+    var given = findTimes(' ' + flat(a.start || '').replace(/^(\d{1,2}):(\d{2}).*$/, '$1:$2')).list[0];
+    var start = given ? given.start : null, t = null;
+    if (r.times.length === 1) t = r.times[0];
+    else if (r.times.length > 1) t = r.times.filter(function (x) { return start && mins(x.start) % 720 === mins(start) % 720; })[0] || r.times[0];
+    var end = null;
+    if (t) {
+      // "at 7" can be morning or evening: there the model's reading counts, and dinner is never in the morning.
+      var open = !/\d(:|h|\.)|am|pm|manha|tarde|noite/.test(r.low.slice(t.at, t.at + t.len));
+      start = open && start && mins(start) % 720 === mins(t.start) % 720 ? start : t.start;
+      if (open && mins(start) < 720 && r.meals.indexOf('dinner') !== -1) start = clock(mins(start) + 720);
+      end = t.end;
+    } else start = null;
+    var said = r.dates.filter(function (d) { return d.wd != null; })[0];
+    var weekly = r.weekly, date = dayOf(a.day, r, env, false, alone);
+    if (!date) date = env.today;
+    // "Wednesday at 15:00", said on a Wednesday evening, is next week.
+    if (date === env.today && said && start && mins(start) <= env.now) date = addDays(date, 7);
+    if (start && (!end || mins(end) <= mins(start))) end = clock(Math.min(mins(start) + 60, 1439));
+    var days = [date];
+    // "todas as segundas e quartas" is one event on each of those days.
+    if (weekly && alone === 'only') r.dates.forEach(function (d) { var x = resolve(d, env.today, false); if (d.wd != null && days.indexOf(x) === -1) days.push(x); });
+    days.sort().forEach(function (x) {
+      var e = { type: 'event', data: { title: title, date: x, start: start, end: start ? end : null, weekly: weekly } };
+      if (!overlap(title, r.text)) e.hold = MEANT;
+      // "9 to 11" sometimes comes back as two events, one at 9 and one at 11.
+      if (!out.entries.some(function (o) { return JSON.stringify(o) === JSON.stringify(e); })) out.entries.push(e);
+    });
+  }
+
+  /*
+   * Checks the model's actions against the message. Returns
+   *   entries: things to save, each { type, data } plus hold (why it needs a tap), options, need
+   *   show:    a look-up { what, date } to answer from the app's own data
+   *   ask:     a question back to him;  say: a plain answer;  nothing: true when nothing fits
+   * said is what the model wrote instead of an action. It is never shown: every word in the chat
+   * is the app's own, so a small model can't make things up there.
+   */
+  function plan(calls, text, env, said) {
+    var r = read(text), out = { entries: [], show: null, ask: '', say: '', nothing: false }, tick, question = /\?/.test(r.low) || ASKING.test(r.low);
+    calls = (calls || []).filter(function (c) { return c && c.name; });
+    var acts = calls.filter(function (c) { return KIND[c.name]; });
+    if (acts.every(function (c) { return c.name === 'add_task' || c.name === 'complete_task'; }) && acts.length < 2) {
+      tick = finished(r, env);
+      if (tick) { out.entries.push(tick); return out; }
+    }
+    acts.forEach(function (c) {
+      var a = c.arguments && typeof c.arguments === 'object' ? c.arguments : {};
+      var alike = acts.filter(function (x) { return x.name === c.name; }).length;
+      var alone = acts.length === 1 ? 'only' : alike === acts.length ? 'kind' : '';
+      ({ log_food: foodEntries, log_sets: setsEntry, log_cardio: cardioEntry, log_water: waterEntry, log_weight: weightEntry,
+        add_task: taskEntry, complete_task: doneEntry, add_event: eventEntry })[c.name](a, r, env, out, alone, alike === 1);
+    });
+    // "Paguei as propinas" is no food either.
+    if (out.entries.length && out.entries.every(function (e) { return e.missing; }) && (tick = finished(r, env))) out.entries = [tick];
+    var logs = out.entries.filter(function (e) { return e.type !== 'task' && e.type !== 'event'; });
+    if (r.deleting && logs.length && !/\b(done|finished|did|fiz|acabei|terminei|comi|ate|had|bebi|drank)\b/.test(r.low)) {
+      out.entries = out.entries.filter(function (e) { return logs.indexOf(e) === -1; });
+      if (!out.entries.length) out.say = CANT_DELETE;
+    }
+    out.entries.forEach(function (e) {
+      if (e.hold) return;
+      if (e.type !== 'task' && e.type !== 'event' && e.data.date && e.data.date > env.today) e.hold = 'That day is still to come. Add it anyway?';
+      else if (r.negative && e.type !== 'task' && e.type !== 'event') e.hold = 'It sounds like you didn’t. Add it anyway?';
+    });
+    if (out.entries.length) { out.ask = ''; return out; }
+    if (r.negative && acts.length) { out.ask = ''; out.say = 'Then there is nothing to add.'; return out; } // "não bebi água hoje"
+    if (/^(many )?(thanks|thank you|thx|obrigad[oa])\b.{0,20}$/.test(r.low)) { out.say = 'You’re welcome.'; return out; }
+    calls.forEach(function (c) {
+      if (c.name === 'ask_detail') out.ask = out.ask || questionFor(r);
+      if (c.name !== 'look_up' || out.show || out.ask || out.say) return;
+      if (r.deleting && !question) return;
+      if (RECORD.test(r.low) && !question) out.ask = questionFor(r); // "regista o meu treino"
+      else out.show = lookUpFor(c.arguments || {}, r, env);
+    });
+    if (!calls.length && /\?/.test(said || '') && RECORD.test(r.low)) out.ask = questionFor(r);
+    // "Quantas proteínas comi hoje?": a question about his own data that the model turned down.
+    if (!out.show && !out.ask && !out.say && !r.deleting && OWN.test(r.low) && ASKING.test(r.low) && !/\b(should|devo|devia)\b/.test(r.low) &&
+      Object.keys(ABOUT).some(function (k) { return ABOUT[k].test(r.bare); })) out.show = lookUpFor({}, r, env);
+    if (out.show || out.ask || out.say) return out;
+    if (r.deleting) out.say = CANT_DELETE;
+    else if (ERRAND.test(r.low) && !question) {
+      taskEntry({}, r, env, out, 'only');
+      out.entries.forEach(function (e) { e.hold = e.hold || 'Add this as a task?'; });
+    } else out.nothing = true;
+    return out;
+  }
+  // "Buy milk", "ligar à avó": something to do, for when the model turns it down.
+  var ERRAND = new RegExp('^(?:buy|get|pick up|call|phone|text|email|pay|book|order|send|return|renew|print|finish|submit|hand in|study|revise|read|review|prepare|pack|clean|wash|tidy|fix|go to|take|bring|write|reply|sign up|register|sell|' +
+    'comprar?|ligar?|telefonar|pagar?|marcar|enviar|mandar|entregar|estudar|rever|ler|acabar|terminar|lavar|limpar|arrumar|arranjar|preparar|imprimir|renovar|devolver|levar|buscar|ir|tratar|responder|escrever|assinar|fazer|encomendar|reservar|trazer|vender|trocar) (?!me |us )');
+  var ASKING = /^(what|when|which|how much|how many|did i|have i|do i|am i|que |o que|quando|quant[ao]s?|qual|quais|ja )/;
+  var OWN = /\b(i|my|me|i've|tenho|comi|bebi|fiz|corri|treinei|pesei|peso|consumi|meus?|minhas?|falta|faltam)\b/;
+  var CANT_DELETE = 'I can’t delete or change what is already there, so nothing changed. Undo works for everything I added.';
+  var RECORD = /^(?:please |can you |could you |podes )?(?:log|add|record|save|track|note|regista|registar|anota|adiciona|mete|marca|poe|cria)\b/;
+  function questionFor(r) {
+    if (ABOUT.workouts.test(r.low)) return 'Which exercise did you do, and how many sets and reps?';
+    if (r.meals.length || ABOUT.food.test(r.low) || /\b(meal|food|refeicao|comida)\b/.test(r.low)) return 'What did you eat, and how much?';
+    if (ABOUT.water.test(r.low)) return 'How much water?';
+    if (ABOUT.weight.test(r.low)) return 'What did the scale say?';
+    if (/\b(events?|eventos?|meeting|reuniao|appointment|consulta|class|aula)\b/.test(r.low)) return 'What is it called, and when is it?';
+    if (ABOUT.tasks.test(r.low)) return 'What do you have to do?';
+    return 'What exactly should I add?';
+  }
+  var ABOUT = map({
+    water: /\b(water|agua)\b/, weight: /\b(weigh|weight|peso|pesava|pesei)\b/, exams: /\b(exams?|exames?|tests?|testes?|frequencias?|midterms?)\b/,
+    deadlines: /\b(deadlines?|assignments?|due|hand in|entregas?|entregar|prazos?)\b/, tasks: /\b(tasks?|to ?-?do|todos?|tarefas?)\b/,
+    food: /\b(calories|calorias|kcal|protein|proteinas?|carbs|hidratos|fat|gordura|macros|eat|ate|eaten|comi|comido)\b/,
+    workouts: /\b(workouts?|training|trained|gym|treinos?|treinei|ginasio|bench|squat|deadlift|supino|agachamento|ran|corri|km)\b/
+  });
+  function lookUpFor(a, r, env) {
+    var said = /até/i.test(r.text) ? r.bare.replace(/\bate\b/g, ' ') : r.bare; // "até" is not "ate"
+    var what = a.what, named = Object.keys(ABOUT).filter(function (k) { return ABOUT[k].test(said); });
+    if (named.length === 1 || (named.length && named.indexOf(what) === -1)) what = named[0];
+    if (what !== 'schedule' && !ABOUT[what]) what = 'schedule';
+    var past = ['food', 'water', 'weight', 'workouts'].indexOf(what) !== -1;
+    var week = /\b(this week|esta semana|next 7 days|proximos 7 dias|week|semana)\b/.test(r.low);
+    return { what: what, date: r.dates.length ? resolve(r.dates[0], env.today, past) : null, week: week, next: /\b(next week|proxima semana|semana que vem)\b/.test(r.low) };
+  }
+
+  root.TutorActions = { TOOLS: TOOLS, SYSTEM: SYSTEM, plan: plan, read: read,
+    findDates: findDates, findTimes: findTimes, resolve: resolve, flat: flat, addDays: addDays, weekday: weekday, clock: clock, mins: mins,
+    DAYS: DAYS, MONTHS: MONTHS, SLOT_NAMES: SLOT_NAMES };
+})(typeof window !== 'undefined' ? window : globalThis);

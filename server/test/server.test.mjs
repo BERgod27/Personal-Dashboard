@@ -71,6 +71,21 @@ test('sign-up needs the setup code and only works once', async () => {
   assert.equal((await call('GET', '/')).status, 200);
 });
 
+test('only the tutor’s worker may run WebAssembly and reach the model', async () => {
+  const policy = async (path) => (await call('GET', path)).headers.get('content-security-policy');
+  assert.equal(await policy('/js/tutor-worker.js'), "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://huggingface.co https://*.hf.co");
+  for (const path of ['/', '/js/tutor.js']) assert.doesNotMatch(await policy(path), /wasm|hf\.co/, path);
+});
+
+test('the engine is stored compressed and arrives as WebAssembly', async () => {
+  const path = '/vendor/litert-lm-0.21.0/litertlm_wasm_internal.wasm';
+  const r = await fetch(BASE + path, { headers: { cookie } }); // fetch unpacks it, like a browser
+  assert.deepEqual([r.status, r.headers.get('content-type'), r.headers.get('content-encoding')], [200, 'application/wasm', 'br']);
+  assert.match(r.headers.get('cache-control'), /immutable/, 'the version is in the folder name');
+  assert.equal(Buffer.from(await r.arrayBuffer()).subarray(0, 4).toString('latin1'), '\0asm');
+  assert.equal((await call('GET', path + '.br')).status, 404);
+});
+
 test('documents save with versions and reject stale writes', async () => {
   const v1 = await call('PUT', '/api/state/personal-dashboard.v1', { value: '{"events":[1]}', baseVersion: 0 });
   assert.equal(v1.status, 200);

@@ -18,7 +18,7 @@ parser for SIGARRA's pages (`parse5`, `css-select`, `domutils`).
 | Your data | `docs` table: each localStorage key the dashboard uses (`personal-dashboard.v1`, `pd.meals.v1`, `pd.workouts.v1`) is one versioned JSON document |
 | Browser sync | `../js/online.js` loads your data before the dashboard starts, saves each change within a second, and reloads when another device saved something newer |
 | Uni | `uni.mjs` (Moodle, manual timetable, merging; same `uni/1` data format as `modules/uni/sync_uni.py`) and `sigarra.mjs` (SIGARRA); settings are in the **Account → Uni connections** dialog |
-| Tutor | `tutor.mjs`: the **Ask** button (`../js/tutor.js`) sends your question; the server adds your own dashboard data and asks Claude through the Anthropic API, streaming the answer back. See [Tutor](#tutor). |
+| Tutor | nothing: Ask runs on the device. The server only sends the files, with a security policy of its own for the worker the model runs in (`WORKER_CSP` in `server.mjs`). See [Tutor](#tutor). |
 | News | reuses `modules/news/server.mjs` and `feeds.json`; cached for 15 minutes, and a forced refresh fetches at most once every 30 seconds |
 | Static files | `static.mjs` decides which files are served: the front end only, never server code, settings or per-user data |
 | Database | Postgres when `DATABASE_URL` is set, otherwise a SQLite file (`data/dashboard.db`) |
@@ -80,19 +80,24 @@ When the dashboard is opened without this server (the published page, `file://`,
 | `UNI_SYNC_MINUTES` | optional | How old uni data may get before opening the dashboard refreshes it (default 60). |
 | `ALLOWED_MOODLE_HOSTS` | optional | Hosts allowed for the Moodle link (default any `*.up.pt`). |
 | `ALLOW_MORE_USERS` | optional | `1` to allow more accounts with the sign-up code. |
-| `ANTHROPIC_API_KEY` | for the tutor | Anthropic API key (`sk-ant-...`) from console.anthropic.com. Without it the Ask button says the tutor isn't set up. |
-| `TUTOR_MODEL` | optional | Claude model for the tutor (default `claude-opus-5-5`; `claude-sonnet-5-5` costs about half). |
-| `TUTOR_EFFORT` | optional | `low`, `medium` (default), `high`, `xhigh` or `max`: how hard Claude thinks before answering. Lower is faster and cheaper. |
-| `TUTOR_PER_HOUR`, `TUTOR_PER_DAY` | optional | Questions allowed per user (default 40 an hour, 200 a day), so a stuck tab can't run up the bill. |
 | `SIGARRA_BASE_URL` | tests only | Points the SIGARRA sync at another server (the tests run a fake SIGARRA). |
 
 ## Tutor
 
-The **Ask** button (bottom right on every tab) opens a chat with Claude that knows your timetable, deadlines, exams, planner, workouts, meals and the latest headlines, and helps with studying anything.
+The **Ask** button (bottom right on every tab) opens a chat that fills in the dashboard: "2 eggs and 80 g of oats for breakfast", "corri 5 km em 27 minutos", "remind me to hand in the report on Friday". It logs meals, water, weight and workouts, adds tasks and events, ticks tasks off, and looks up what is saved. Every entry has an Undo, and it can't delete anything.
 
-- **It needs an API key, not a subscription.** A Claude.ai Pro or Max plan does not include API access. Create a key at [console.anthropic.com](https://console.anthropic.com) → API keys, add some credit under Billing (pay per use; a typical question with your data costs a few cents, follow-ups in the same chat less because the data is cached), and set it as `ANTHROPIC_API_KEY` in Render → your service → Environment. Never put the key in the repo or the browser.
-- **What is sent:** for each question, the server reads your own saved data (the next two weeks of classes, upcoming deadlines and exams, open tasks, the last couple of months of workouts, the last week of meals, 20 headlines) and sends it with the chat to Anthropic's API. Nothing is stored on the server and question text is never logged; the chat itself is kept in your browser only (`pd.tutor.chat`, cleared on sign-out; **+** starts a new one).
-- Requests that Claude's safety filters decline are retried once on Anthropic's recommended fallback model (`fallbacks: "default"`).
+- **It runs on the device, not on this server.** A small open model, [Gemma 4 E2B](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm) (Google, Apache 2.0), is downloaded once per device from Hugging Face (2.0 GB) and kept in the browser's private storage for this site. No key and no cost, and what you type is not sent anywhere; only the entries it saves are synced like any other change.
+- **It needs an up-to-date Chrome or Edge** on a computer or an Android phone, with graphics acceleration on (it uses WebGPU, and WebAssembly features that other browsers don't have yet).
+- **The model only picks the action.** `../js/tutor-actions.js` reads the days, times, distances and amounts from the message itself, finds foods and exercises in the app's own lists, and leaves anything that doesn't add up for you to confirm. All the words in the chat are the app's own.
+
+| File | What it does |
+|---|---|
+| `../js/tutor.js` | The chat, the download card, and when the model is in memory (it goes after five idle minutes) |
+| `../js/tutor-worker.js` | Downloads the model in parts that survive a pause or a lost connection, and runs it. The exact file is set at the top |
+| `../js/tutor-actions.js` | The actions the model may pick, and the checks on them |
+| `../js/tutor-data.js` | Saves, takes back and looks up entries |
+| `../modules/meals/food-names.js`, `../modules/workouts/exercise-names.js` | What people call foods and exercises, in English and Portuguese, and typical portions |
+| `../vendor/litert-lm-0.21.0/` | [LiteRT-LM](../vendor/litert-lm-0.21.0/README.md), the engine |
 
 ## Run it on your computer
 

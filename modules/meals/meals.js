@@ -762,9 +762,19 @@
     if (Object.keys(b).length) state.body[date] = b; else delete state.body[date];
   }
 
-  // Panels mounted on this page, so a change made through the module API (the Today card)
-  // reaches them before they save their own copy of the data.
+  // Panels mounted on this page, so a change made through the module API (the Today card, Ask
+  // tutor) reaches them before they save their own copy of the data.
   var instances = [];
+  function commitOutside(state) { save(state); instances.forEach(function (f) { f(); }); }
+
+  function mealGrams(meal) { return meal.items.reduce(function (n, it) { return n + num(it.grams, 0); }, 0); }
+  // Every food plus his saved meals, which count as one food that weighs as much as the whole meal.
+  function pickable(state) {
+    return allFoods(state).concat(state.meals.map(function (m) {
+      var g = mealGrams(m) || 1;
+      return { id: 'meal:' + m.id, name: m.name, grams: g, kcal: mealMacros(state, m).kcal / g * 100 };
+    }));
+  }
 
   /* ---------- UI ---------- */
 
@@ -1512,11 +1522,45 @@
     addWater: function (ml, date) {
       var state = load(), d = date || today();
       setWater(state, d, waterOn(state, d) + ml);
-      save(state);
-      instances.forEach(function (f) { f(); });
+      commitOutside(state);
     },
     glassSize: function () { return num(load().profile.glass, 250) || 250; },
     todayCard: todayCard,
+    // For Ask tutor. Foods by the names people use ("2 ovos mexidos"), his saved meals included:
+    // [{ text, food, grams } or { text, options }], see food-names.js.
+    findFoods: function (text, unit) { return window.MealFoodNames.findAll(text, pickable(load()), unit); },
+    // Log a food, or a saved meal ('meal:<id>'), and return the ids of the new entries for undo.
+    logFood: function (date, slot, foodId, grams) {
+      var state = load(), meal = findMeal(state, foodId.replace(/^meal:/, '')), food = findFood(state, foodId);
+      var share = meal ? grams / (mealGrams(meal) || 1) : 1;
+      var added = meal ? logEntriesForMeal(state, { items: meal.items.map(function (it) { return { foodId: it.foodId, grams: r1(it.grams * share) }; }) })
+        : food ? [logEntryForFood(food, grams)] : [];
+      if (!added.length) return [];
+      var day = state.log[date] = state.log[date] || {};
+      day[slot] = (day[slot] || []).concat(added);
+      commitOutside(state);
+      return added.map(function (e) { return e.id; });
+    },
+    removeLogged: function (date, ids) {
+      var state = load(), day = state.log[date] || {};
+      SLOTS.forEach(function (s) {
+        if (day[s[0]]) day[s[0]] = day[s[0]].filter(function (e) { return ids.indexOf(e.id) === -1; });
+      });
+      commitOutside(state);
+    },
+    // Body weight for a day. Returns what was there before (0 for nothing), which undoes it.
+    setWeight: function (kg, date) {
+      var state = load(), before = num((state.body[date] || {}).weight, 0);
+      setBody(state, date, 'weight', kg);
+      commitOutside(state);
+      return before;
+    },
+    // What was eaten on a day: [{ slot, name, grams, kcal, protein }].
+    logged: function (date) {
+      var day = dayLog(load(), date), out = [];
+      SLOTS.forEach(function (s) { (day[s[0]] || []).forEach(function (e) { out.push(Object.assign({ slot: s[0] }, e)); }); });
+      return out;
+    },
     // Pure maths, exposed for tests.
     calc: { bmr: bmr, navyBodyFat: navyBodyFat, bmi: bmi, targetsFor: targetsFor, weightTrend: weightTrend, weightSlope: weightSlope }
   };
