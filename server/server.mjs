@@ -146,13 +146,15 @@ async function serveStatic(req, res, pathname) {
     if (packed) st = await stat(file += '.br');
     if (!st.isFile()) return false;
     const etag = `W/"${st.size}-${Math.floor(st.mtimeMs)}"`;
-    if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers({ etag })); res.end(); return true; }
+    // On a 304 as well: the browser copies its headers over the ones it stored with the file.
+    const policy = pathname === WORKER ? { 'content-security-policy': WORKER_CSP } : {};
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers({ etag, ...policy })); res.end(); return true; }
     res.writeHead(200, headers({
       'content-type': TYPES[extname(full).toLowerCase()], etag,
       // A folder in vendor/ carries its version in its name, so its files never change.
       'cache-control': pathname.startsWith('/vendor/') ? 'public, max-age=31536000, immutable' : 'no-cache',
       ...(packed ? { 'content-encoding': 'br' } : {}),
-      ...(pathname === WORKER ? { 'content-security-policy': WORKER_CSP } : {}),
+      ...policy,
     }));
     res.end(req.method === 'HEAD' ? undefined : await readFile(file));
     return true;

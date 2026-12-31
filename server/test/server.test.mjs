@@ -75,6 +75,11 @@ test('only the tutor’s worker may run WebAssembly and reach the model', async 
   const policy = async (path) => (await call('GET', path)).headers.get('content-security-policy');
   assert.equal(await policy('/js/tutor-worker.js'), "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://huggingface.co https://*.hf.co");
   for (const path of ['/', '/js/tutor.js']) assert.doesNotMatch(await policy(path), /wasm|hf\.co/, path);
+  // The next time the file is unchanged, and the browser copies the headers of that answer over the stored ones.
+  const get = (h) => fetch(BASE + '/js/tutor-worker.js', { headers: { cookie, ...h } });
+  const first = await get(), again = await get({ 'if-none-match': first.headers.get('etag') });
+  assert.equal(again.status, 304);
+  assert.equal(again.headers.get('content-security-policy'), first.headers.get('content-security-policy'));
 });
 
 test('the engine is stored compressed and arrives as WebAssembly', async () => {
