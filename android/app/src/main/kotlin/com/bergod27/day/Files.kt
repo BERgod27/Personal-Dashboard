@@ -1,8 +1,10 @@
 package com.bergod27.day
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Context
 import android.net.Uri
+import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.toClipEntry
 import java.io.IOException
@@ -14,6 +16,10 @@ import kotlinx.coroutines.withContext
 /** File managers don't agree on what a CSV file is, so nothing is left out. */
 val ANY_FILE = arrayOf("*/*")
 private const val MOST_BYTES = 30_000_000L
+
+/** Opens the phone's file picker, or tells [say] what is in the way. */
+fun <I> ActivityResultLauncher<I>.open(given: I, say: (String) -> Unit, turnedOff: String = "The phone’s Files app is turned off. Turn it on in Settings, Apps.") =
+    try { launch(given) } catch (_: ActivityNotFoundException) { say(turnedOff) }
 
 suspend fun Context.write(uri: Uri, text: String): Boolean = withContext(Dispatchers.IO) {
     try {

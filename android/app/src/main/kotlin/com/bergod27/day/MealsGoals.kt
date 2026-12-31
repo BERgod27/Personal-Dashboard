@@ -148,6 +148,8 @@ private fun Calculator(meals: Meals, today: LocalDate, act: Act) = MealCard("Cal
     MutedText("Proteína de 1,6 a 2 g por kg de peso, gordura a 25 % das calorias e hidratos no resto. São estimativas: ajusta pelo que vês na balança ao fim de 2 a 3 semanas.")
 }
 
+private const val FILES_OFF = "A app Ficheiros do telemóvel está desligada. Liga-a em Definições, Aplicações."
+
 /** All of it in and out of the app, as a file or as text. */
 @Composable
 private fun MealsData(meals: Meals, today: LocalDate, act: Act) = MealCard("Os teus dados") {
@@ -174,8 +176,8 @@ private fun MealsData(meals: Meals, today: LocalDate, act: Act) = MealCard("Os t
                 else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) toasts.show("Copiado. Cola num sítio seguro, como uma nota.")   // newer ones say so themselves
             }
         })
-        PillButton("Transferir ficheiro", { saveFile.launch("refeicoes-backup-$today.json") })
-        PillButton("Importar ficheiro", { openFile.launch(ANY_FILE) })
+        PillButton("Transferir ficheiro", { saveFile.open("refeicoes-backup-$today.json", toasts::show, FILES_OFF) })
+        PillButton("Importar ficheiro", { openFile.open(ANY_FILE, toasts::show, FILES_OFF) })
         PillButton(
             if (asking) "Toca outra vez para apagar tudo" else "Apagar tudo", { if (asking) act(meals.deleteAll()); asking = !asking },
             kind = if (asking) ButtonKind.DANGER_SOLID else ButtonKind.DANGER,

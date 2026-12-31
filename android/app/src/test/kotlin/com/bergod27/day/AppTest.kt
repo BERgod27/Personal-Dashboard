@@ -1,5 +1,6 @@
 package com.bergod27.day
 
+import android.content.ActivityNotFoundException
 import android.graphics.Bitmap
 import android.net.Uri
 import android.view.View
@@ -71,7 +72,7 @@ abstract class AppTest(time: String) {
     protected val server = RealServer(dir)
     protected var now: LocalDateTime = LocalDateTime.parse(time)
     protected val opened = mutableListOf<String>()   // in the browser
-    protected lateinit var picked: File   // in the phone's file picker
+    protected var picked: File? = null   // in the phone's file picker; without a file, the phone has no picker
     private lateinit var back: OnBackPressedDispatcher
     private lateinit var view: View
     protected open val images = Pictures { null }   // a test takes nothing from the internet
@@ -101,7 +102,7 @@ abstract class AppTest(time: String) {
     } }
     private val picker = object : ActivityResultRegistryOwner {
         override val activityResultRegistry = object : ActivityResultRegistry() {
-            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) { dispatchResult(requestCode, Uri.fromFile(picked)) }
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) { dispatchResult(requestCode, Uri.fromFile(picked ?: throw ActivityNotFoundException())) }
         }
     }
     private fun instant() = now.atZone(ZoneId.systemDefault()).toInstant()

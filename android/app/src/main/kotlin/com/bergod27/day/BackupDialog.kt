@@ -61,13 +61,13 @@ fun BackupDialog(planner: JsonObject, today: LocalDate, edit: Edit, onClose: () 
                         else "It is too long to copy. Save the backup file instead."
                     }
                 }, kind = ButtonKind.PRIMARY)
-                PillButton("Save backup file", { save.launch("dashboard-backup-$today.json") })
+                PillButton("Save backup file", { save.open("dashboard-backup-$today.json", { message = it }) })
             }
         }
         Tile("Restore", "Paste a backup or choose a backup file. This replaces what is here now.") {
             TextInput(pasted, "Backup to restore", placeholder = "Paste the backup text here", lines = 3, most = 3)
             SharedRow {
-                PillButton("Choose file", { open.launch(ANY_FILE) })
+                PillButton("Choose file", { open.open(ANY_FILE, { message = it }) })
                 PillButton("Restore", {
                     if (pasted.text.isBlank()) message = "Paste a backup or choose a file first."
                     else ask("${pasted.text}", "Could not read that backup. Check that you pasted all of it.")

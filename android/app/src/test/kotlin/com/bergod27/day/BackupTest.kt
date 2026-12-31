@@ -74,8 +74,10 @@ class BackupTest : AppTest("2026-12-31T20:10") {
     @Test
     fun `keep a backup as a file, and choose it again`() {
         val phone = signedIn { it.fill() }
-        picked = File(dir, "dashboard-backup.json")
         openBackup()
+        button("Save backup file").performClick()
+        waitFor("The phone’s Files app is turned off.")
+        picked = File(dir, "dashboard-backup.json")
         button("Save backup file").performClick()
         waitFor("Saved.")
         phone.edit(PLANNER) { blankPlanner() }
