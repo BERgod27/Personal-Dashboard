@@ -18,6 +18,7 @@
   var KEY = 'pd.tutor.chat.v2', RESUME = 'pd.tutor.download';
   var MAX_KEEP = 40;
   var IDLE_MS = 5 * 60e3, HIDDEN_MS = 60e3; // then the model's memory is given back
+  var MAX_CHARS = 800; // more would not fit in the model's 2,048 tokens
   var EXAMPLES = [
     '2 eggs and 80 g of oats for breakfast',
     'bench press 3x8 at 60 kg',
@@ -203,7 +204,7 @@
     el.fab = h('button', { class: 'tutor-fab', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'tutor-panel', html: ICON.ask + '<span>Ask</span>' });
     el.list = h('div', { class: 'tt-list', role: 'log', 'aria-live': 'polite' });
     el.model = h('div', { class: 'tt-model', hidden: '' });
-    el.input = h('textarea', { id: 'tutor-input', rows: '1', placeholder: 'Say what you did or ate', enterkeyhint: 'send', maxlength: '800' }); // more would not fit in the model's 2,048 tokens
+    el.input = h('textarea', { id: 'tutor-input', rows: '1', placeholder: 'Say what you did or ate', enterkeyhint: 'send', maxlength: String(MAX_CHARS) });
     el.send = h('button', { class: 'btn primary icon tt-send', type: 'submit', 'aria-label': 'Send', html: ICON.send });
     el.note = h('p', { class: 'tt-note', role: 'status' });
     el.form = h('form', { class: 'tt-composer', autocomplete: 'off' }, [h('label', { class: 'sr-only', for: 'tutor-input', text: 'Your message' }), el.input, el.send]);
@@ -313,7 +314,7 @@
     ]);
     return h('div', { class: 'tt-empty' }, [
       h('p', { class: 'tt-empty-title', text: 'Say it, and it gets filled in' }),
-      h('p', { class: 'tt-empty-text', text: 'Meals, water, weight, workouts, tasks and events, in English or Portuguese. You can undo every entry.' }),
+      h('p', { class: 'tt-empty-text', text: 'Meals, water, weight, workouts, tasks and events, in English or Portuguese. If something is wrong, say so: “no, it was 300 g”.' }),
       h('p', { class: 'tt-suggest-label', text: 'Examples' }),
       list, about
     ]);
@@ -331,7 +332,7 @@
       if (b) b.focus();
     }
     if (done.length) {
-      box.appendChild(h('p', { class: 'tt-label', text: done.every(function (e) { return e.type === 'done'; }) ? 'Ticked off' : 'Added' }));
+      box.appendChild(h('p', { class: 'tt-label', text: done.every(function (e) { return e.type === 'done'; }) ? 'Ticked off' : m.changed ? 'Changed' : 'Added' }));
       box.appendChild(h('ul', { class: 'tt-rows' }, done.map(function (e, i) { return savedRow(e, function () { again(i); }); })));
     }
     held.forEach(function (e) {
@@ -394,7 +395,39 @@
 
   var NOT_HERE = 'I can only fill in and look up what is on this dashboard: meals, water, weight, workouts, tasks, events and exams. Nothing was changed.';
 
-  function reply(m) { m.role = 'tutor'; messages.push(m); save(); draw(); }
+  function reply(m) { m.role = 'tutor'; m.at = Date.now(); messages.push(m); save(); draw(); }
+
+  // What was said and done before, newest first, for messages that go on from there.
+  function past() {
+    var out = [];
+    messages.forEach(function (m, i) {
+      var from = messages[i - 1];
+      if (m.role === 'tutor' && m.at && from && from.role === 'user' && ((m.entries || []).length || m.looked)) out.unshift({ text: m.asked || from.text, entries: m.entries, looked: m.looked, age: (Date.now() - m.at) / 60e3 });
+    });
+    return out;
+  }
+  // Takes entries back: saved ones out of the app, waiting ones out of the chat.
+  function withdraw(list) {
+    list.forEach(function (e) {
+      if (e.state === 'saved') return T.undo(e);
+      messages.forEach(function (m) {
+        var at = (m.entries || []).indexOf(e);
+        if (at !== -1) m.entries.splice(at, 1);
+        if (at !== -1 && !m.entries.length && !m.say) m.say = 'Changed below.';
+      });
+    });
+  }
+  function goOn(f, text) {
+    if (f.say) return reply({ ask: f.say, asked: text });
+    if (f.show) return reply({ show: T.answer(f.show), looked: f.show });
+    var first = (past()[0] || {}).text; // what these entries are about, for the next message
+    withdraw(f.undo);
+    if (!f.add.length) return reply({ say: takenBack(f.undo) });
+    f.add.forEach(function (e) { if (!e.hold) T.apply(e); });
+    reply({ entries: f.add, changed: !!f.changed, asked: first });
+  }
+  function takenBack(list) { return 'Taken back: ' + list.map(function (e) { return T.describe(e).title; }).join(', ') + '.'; }
+
   function setWaiting(w) {
     waiting = w;
     el.send.innerHTML = w ? ICON.stop : ICON.send;
@@ -423,7 +456,15 @@
 
     // An answer to the tutor's question goes to the model together with what he said first.
     var full = last && last.ask && !/\?$/.test(text) ? last.asked + '. ' + text : text;
-    setWaiting({ id: ++count, text: full, shown: text });
+    var before = past(), next = A.follow(full, before, T.context());
+    if (next && !next.before) return goOn(next, full);
+    ask(full, text, next && next.before);
+  }
+
+  // before: what the message goes on from. The model gets both, if there is room for them.
+  function ask(full, text, before, again) {
+    setWaiting({ id: ++count, text: full, shown: text, before: before, again: again });
+    if (before && before.text.length + full.length <= MAX_CHARS) full = before.text + '. ' + full;
     el.list.appendChild(h('div', { class: 'tt-msg is-bot tt-thinking', text: 'Working on it…' }));
     toEnd();
     warmUp();
@@ -432,12 +473,22 @@
 
   function answered(m) {
     if (!waiting || m.id !== waiting.id || m.stopped) return;
-    var text = waiting.text;
+    var text = waiting.text, was = waiting;
     setWaiting(null);
     model.ms = m.ms;
     if (model.is !== 'loaded') setModel('loaded');
-    var p = A.plan(m.calls, text, T.context(), m.text);
-    var out = { entries: p.entries, say: p.nothing ? NOT_HERE : p.say, ask: p.ask, asked: p.ask ? text : '' };
+    var p = was.before ? A.planOn(m.calls, text, T.context(), m.text, was.before) : A.plan(m.calls, text, T.context(), m.text);
+    // It makes no sense alone: once more, together with the message before it. That is a guess, so it waits for a tap.
+    var last = past()[0];
+    if ((p.nothing || p.ask) && !was.before && last && A.mayGoOn(text, last)) {
+      el.list.removeChild(el.list.lastChild);
+      return ask(text, was.shown, A.beforeOf(last), p);
+    }
+    if (was.again) {
+      if (p.entries.length) p.entries.forEach(function (e) { e.hold = e.hold || 'Is this what you meant?'; });
+      else p = was.again;
+    }
+    var out = { entries: p.entries, say: p.nothing ? NOT_HERE : p.say, ask: p.ask, asked: p.ask ? text : '', looked: p.show };
     p.entries.forEach(function (e) { if (!e.hold) T.apply(e); });
     if (p.show) out.show = T.answer(p.show);
     reply(out);
@@ -462,7 +513,7 @@
       var saved = (messages[i].entries || []).filter(function (e) { return e.state === 'saved'; });
       if (saved.length) {
         saved.forEach(function (e) { T.undo(e); });
-        return reply({ say: 'Taken back: ' + saved.map(function (e) { return T.describe(e).title; }).join(', ') + '.' });
+        return reply({ say: takenBack(saved) });
       }
     }
     reply({ say: 'There is nothing to undo.' });

@@ -119,6 +119,51 @@ test('what the model forgot in a longer message is added, asked about or named',
   ]) assert.deepEqual(shown(app, app.told(text, calls)), want, text);
 });
 
+test('a message can correct, repeat, take back or go on from the one before', () => {
+  const chicken = ['ontem almocei 200g de frango com 150g de massa', food('lunch', [['frango', 200, 'g'], ['massa', 150, 'g']], 'yesterday')];
+  const eggs = ['2 eggs for breakfast', food('breakfast', [['eggs', 2, 'piece']])], water = ['bebi 2 copos de água', ['log_water', { ml: 500 }]];
+  const bench = ['bench press 3x8 at 60 kg', ['log_sets', { exercise: 'bench press', sets: 3, reps: 8, weight_kg: 60 }]], run = ['corri 5 km em 27 minutos', ['log_cardio', { activity: 'correr', km: 5, minutes: 27 }]];
+  const dentist = ['dentista na sexta às 15h', event('dentista', 'friday', '15:00')], today = ['o que tenho hoje?', ['look_up', { what: 'schedule', day: 'today' }]];
+  for (const [[first, call], text, want, age = 1] of [
+    // corrections
+    [chicken, 'afinal eram 300 g de frango', '- Peito de frango, grelhado + Peito de frango, grelhado · 300 g · 495 kcal · Lunch · yesterday'],
+    [chicken, 'afinal eram 300 g', 'Which one do you mean? Name it too, such as “peito de frango 300 g”.'],
+    [chicken, 'era peru, não frango', '- Peito de frango, grelhado + Peito de peru, cozinhado · 200 g · 270 kcal · Lunch · yesterday'],
+    [eggs, 'no, 3 eggs', '- Ovo (1 grande ≈ 50 g) + Ovo (1 grande ≈ 50 g) · 150 g · 215 kcal · Breakfast'],
+    [eggs, 'sorry, it was yesterday', '- Ovo (1 grande ≈ 50 g) + Ovo (1 grande ≈ 50 g) · 100 g · 143 kcal · Breakfast · yesterday', 300],
+    [eggs, 'no, it was tomorrow', '- Ovo (1 grande ≈ 50 g) + [That day is still to come. Add it anyway?] Ovo (1 grande ≈ 50 g) · 100 g · 143 kcal · Breakfast · tomorrow'],
+    [water, 'afinal foram 3', '- Water + Water · 750 ml'],
+    [bench, 'it was 65 kg', '- Bench press + Bench press · 3 × 8 at 65 kg'],
+    [run, 'foram 6 km', '- Running + Running · 6 km in 27 min'],
+    [dentist, 'muda para as 16h', '- Dentista + Dentista · Fri 19 Feb · 16:00 to 17:00'],
+    [dentist, 'é no sábado', '- Dentista + Dentista · Sat 20 Feb · 15:00 to 16:00'],
+    // once more, and taken back
+    [eggs, 'the same for dinner', '+ Ovo (1 grande ≈ 50 g) · 100 g · 143 kcal · Dinner'],
+    [water, 'mais um copo', '+ Water · 250 ml'],
+    [chicken, 'tira a massa', '- Massa, cozida'],
+    [chicken, 'apaga isso', '- Peito de frango, grelhado - Massa, cozida'],
+    // the same question about another day
+    [today, 'e amanhã?', 'look up schedule 2027-02-17'],
+    [today, 'e a água?', 'look up water 2027-02-16'],
+    // goes on: the model gets both, and the day and the meal stay
+    [chicken, 'e também um café', 'goes on 2027-02-15 lunch'],
+    [chicken, 'afinal comi também uma maçã', 'goes on 2027-02-15 lunch'],
+    // stands on its own
+    ...['comi uma maçã', 'não gostei do frango', 'apaga o café', 'apaga tudo', 'foi um dia longo', 'obrigado', 'e quantas calorias tem uma banana?'].map((t) => [chicken, t, null]),
+    [water, 'não bebi água hoje', null], [run, 'it was 3 friends and me', null], [eggs, 'o mesmo de ontem', null], [eggs, 'and a banana', null, 45], [eggs, 'no, 3 eggs', null, 1000],
+  ]) {
+    const app = open(TUESDAY, TASKS), T = app.TutorData, p = app.told(first, [call]);
+    p.entries.forEach((e) => T.apply(e));
+    const f = app.TutorActions.follow(text, [{ text: first, entries: p.entries, looked: p.show, age }], T.context());
+    const say = !f ? null : f.before ? `goes on ${f.before.day} ${f.before.slot}` : f.say || (f.show ? `look up ${f.show.what} ${f.show.date}`
+      : [...f.undo.map((e) => '- ' + T.describe(e).title), ...f.add.map((e) => `+ ${e.hold ? `[${e.hold}] ` : ''}${T.describe(e).title} · ${T.describe(e).detail}`)].join(' '));
+    assert.equal(say, want, `${first} / ${text}`);
+  }
+  // What the model says again about the first message is not saved twice.
+  const app = open(TUESDAY, TASKS), p = app.TutorActions.planOn([['log_food', food('lunch', [['frango', 200, 'g'], ['massa', 150, 'g'], ['café', 1, 'piece']], 'yesterday')[1]]].map(([name, args]) => ({ name, arguments: args })), 'e também um café', app.TutorData.context(), '', { text: chicken[0], day: '2027-02-15', slot: 'lunch' });
+  assert.deepEqual(shown(app, p), ['Café expresso · 40 g · 4 kcal · Lunch · yesterday']);
+});
+
 test('nothing is deleted, made up or saved for a question', () => {
   const app = open(TUESDAY, TASKS), refused = 'I can’t delete or change what is already there, so nothing changed. Undo works for everything I added.';
   for (const [text, calls, want] of [
