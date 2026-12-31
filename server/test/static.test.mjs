@@ -16,6 +16,7 @@ test('the front end is served', () => {
   assert.equal(staticPath(ROOT, '/modules/news/world.json'), at('modules', 'news', 'world.json'));
   assert.equal(staticPath(ROOT, '/manifest.webmanifest'), at('manifest.webmanifest'));
   assert.equal(staticPath(ROOT, '/docs/screenshots/today-dark.png'), at('docs', 'screenshots', 'today-dark.png'));
+  assert.equal(staticPath(ROOT, '/vendor/litert-lm-0.21.0/engine.wasm'), at('vendor', 'litert-lm-0.21.0', 'engine.wasm'));
 });
 
 test('server code, settings, per-user data and unknown file types are not', () => {

@@ -7,6 +7,7 @@ export const TYPES = {
   '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png',
   '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json',
   '.woff2': 'font/woff2', '.webp': 'image/webp', '.jpg': 'image/jpeg',
+  '.wasm': 'application/wasm',
 };
 
 // Every folder and file name in a served path: plain ASCII letters, digits, dot, dash and
