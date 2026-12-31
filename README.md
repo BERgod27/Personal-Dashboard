@@ -8,7 +8,7 @@
 |---|---|
 | **Scope** | 5 product areas, about 16,000 lines of JavaScript, CSS, HTML and Python |
 | **Stack** | Vanilla JS front end, Node.js 22 server, Postgres or SQLite, Python scripts |
-| **Quality** | 95 automated tests (Node test runner and Python `unittest`), all passing |
+| **Quality** | 106 automated tests (Node test runner and Python `unittest`), all passing |
 | **Shipped** | Deployed on Render + Neon Postgres from a one-file Blueprint; installable on a phone |
 | **Built** | October to December 2026, about 70 commits merged through pull requests |
 
@@ -155,7 +155,7 @@ Without `DATABASE_URL` it uses a local SQLite file.
 **Tests:**
 
 ```bash
-cd server && npm test                                     # server: 65 tests
+cd server && npm test                                     # server: 66 tests
 node --test modules/news/test/*.test.mjs                  # news: 32 tests (from the repo root)
 cd modules/uni && python3 -m unittest discover -s tests   # uni sync: 8 tests
 cd android && ./gradlew :core:test :app:testDebugUnitTest # Android app: 63 tests (needs the Android SDK)

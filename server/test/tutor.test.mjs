@@ -246,3 +246,21 @@ test('nonsense from the model breaks nothing', () => {
     assert.equal(app.Store.exportJSON().replace(/"exported".*/, ''), before, at);
   }
 });
+
+test('the worker answers one message after another', async () => {
+  // Like Google's engine: a copy of the conversation waits for the copy made before it, and is refused once that one is closed.
+  let before = null, open = 0;
+  const base = { clone: async () => {
+    if (before?.closed) throw new Error('Dependency task 1 is invalid.');
+    open++;
+    return before = { closed: false, sendMessage: async (t) => ({ content: 'got ' + t }), cancel() {}, async close() { this.closed = true; open--; } };
+  } };
+  const said = [];
+  const self = { postMessage: (m) => said.push(m), location: { href: 'http://x/js/tutor-worker.js' }, LiteRT: { Engine: { create: async () => ({ createConversation: async () => base }) } } };
+  const file = { getFile: async () => ({}) };
+  const box = vm.createContext({ self, LiteRT: self.LiteRT, URL, performance, console, navigator: { storage: { getDirectory: async () => ({ getFileHandle: async () => file }) } } });
+  vm.runInContext(readFileSync(new URL('../../js/tutor-worker.js', import.meta.url), 'utf8'), box);
+  for (const id of [1, 2, 3]) await self.onmessage({ data: { do: 'ask', id, text: 'm' + id, setup: { system: '', tools: [] } } });
+  assert.deepEqual(said.filter((m) => m.is !== 'loaded').map((m) => m.text || m.detail), ['got m1', 'got m2', 'got m3']);
+  assert.equal(open, 1, 'only the newest copy stays in memory');
+});
