@@ -151,7 +151,7 @@ async function forget() {
 async function remove() {
   if (job) return;
   try {
-    if (engine) { await engine.close(); engine = base = loading = null; }
+    if (engine) { await engine.close(); engine = base = loading = last = null; }
     await forget();
     await check();
   } catch (e) { problem('remove', e); }
@@ -159,7 +159,7 @@ async function remove() {
 
 /* ---------- running it ---------- */
 
-var engine = null, base = null, loading = null, talk = null, stopped = false;
+var engine = null, base = null, loading = null, talk = null, last = null, stopped = false;
 
 // setup: { system, tools } from js/tutor-actions.js. They are read into the model once, and each
 // message starts from a copy of that, so only the message itself takes time.
@@ -192,6 +192,10 @@ async function ask(m) {
     if (stopped) return post({ is: 'answer', id: m.id, stopped: true });
     var from = performance.now();
     talk = await base.clone();
+    // Only now may the previous copy go: the engine makes each copy wait for the one before it, and
+    // once that one is closed it refuses ("Dependency task 1 is invalid").
+    if (last) last.close().catch(function () {});
+    last = talk;
     var r = await talk.sendMessage(m.text);
     if (stopped) return post({ is: 'answer', id: m.id, stopped: true });
     post({
@@ -203,7 +207,6 @@ async function ask(m) {
     if (stopped) post({ is: 'answer', id: m.id, stopped: true });
     else problem(base ? 'answer' : 'load', e, m.id);
   } finally {
-    if (talk) talk.close().catch(function () {});
     talk = null;
   }
 }

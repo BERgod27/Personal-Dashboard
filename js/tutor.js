@@ -474,7 +474,7 @@
       var began = m.why !== 'check' && model.is !== 'progress';
       shutDown(); // a fresh start next time
       if (m.why === 'check') { model.is = 'unsupported'; model.trouble = 'browser'; drawModel(); return; }
-      if (began) reply({ say: 'The model stopped working on this device. Close other tabs and apps that use a lot of memory, then send it again.', detail: m.detail });
+      if (began) reply({ say: 'The model stopped. Send it again to restart it. If it keeps stopping, the reason is under Details.', detail: m.detail });
       return;
     }
     model.trouble = m.why; // the 'paused' that follows shows it
