@@ -332,7 +332,7 @@
       if (b) b.focus();
     }
     if (done.length) {
-      box.appendChild(h('p', { class: 'tt-label', text: done.every(function (e) { return e.type === 'done'; }) ? 'Ticked off' : m.changed ? 'Changed' : 'Added' }));
+      box.appendChild(h('p', { class: 'tt-label', text: done.every(function (e) { return e.type === 'done'; }) ? 'Ticked off' : done.every(function (e) { return e.type === 'move'; }) ? 'Moved' : m.changed ? 'Changed' : 'Added' }));
       box.appendChild(h('ul', { class: 'tt-rows' }, done.map(function (e, i) { return savedRow(e, function () { again(i); }); })));
     }
     held.forEach(function (e) {
@@ -349,7 +349,7 @@
     return h('li', { class: 'tt-row' }, [h('div', { class: 'tt-row-text' }, [h('span', { class: 'tt-row-title', text: title }), detail && h('span', { class: 'tt-row-detail', text: detail })]), end]);
   }
   function savedRow(e, changed) {
-    var d = T.describe(e), off = e.state === 'undone', label = !off ? 'Undo' : e.type === 'done' ? 'Tick off' : 'Add back';
+    var d = T.describe(e), off = e.state === 'undone', label = !off ? 'Undo' : e.type === 'done' ? 'Tick off' : e.type === 'move' ? 'Move again' : 'Add back';
     var li = row(d.title, off ? 'Taken back' : d.detail, h('button', {
       class: 'btn small', type: 'button', text: label, 'aria-label': label + ' ' + d.title,
       onclick: function () { if (off) T.apply(e); else T.undo(e); changed(); }
@@ -367,7 +367,7 @@
       });
     }
     var d = T.describe(e), input = null;
-    var button = h('button', { class: 'btn small', type: 'button', text: 'Add', 'aria-label': 'Add ' + d.title, onclick: function () {
+    var button = h('button', { class: 'btn small', type: 'button', text: e.type === 'move' ? 'Move' : 'Add', 'aria-label': (e.type === 'move' ? 'Move ' : 'Add ') + d.title, onclick: function () {
       if (input) {
         var v = parseFloat(input.value.replace(',', '.'));
         if (!(v > 0) && !(v === 0 && e.need.field === 'weight')) { input.setAttribute('aria-invalid', 'true'); return input.focus(); }
@@ -419,6 +419,11 @@
   }
   function goOn(f, text) {
     if (f.say) return reply({ ask: f.say, asked: text });
+    if (f.move) {
+      var m = T.move(f);
+      if (m.entry && !m.entry.hold) T.apply(m.entry);
+      return reply(m.entry ? { entries: [m.entry] } : { say: m.say });
+    }
     if (f.show) return reply({ show: T.answer(f.show), looked: f.show });
     var first = (past()[0] || {}).text; // what these entries are about, for the next message
     withdraw(f.undo);

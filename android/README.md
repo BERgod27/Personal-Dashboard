@@ -11,7 +11,7 @@ A native app in Kotlin and Jetpack Compose. It uses the same account, server and
 - **Workouts:** logging sets with a rest timer that vibrates, routines and templates, history, progress, and the CSV and backup files.
 - **Refeições:** the day, the week's plan with its shopping list, foods and saved meals, body and goals.
 - **News:** top stories, topics, sources, search and the globe. An article opens in the browser.
-- **Ask tutor:** say what you did, ate or have to do, in English or Portuguese, and it is filled in, with an Undo. It remembers the conversation, so “no, it was 300 g” works. It runs on the phone, after [one download](#ask-tutor).
+- **Ask tutor:** say what you did, ate or have to do, in English or Portuguese, and it is filled in, with an Undo. It remembers the conversation, so “no, it was 300 g” works, and it moves what is logged: “muda a comida de hoje para ontem”. It runs on the phone, after [one download](#ask-tutor).
 - **Data and backup:** in the account menu. Copy or save everything, put a backup back, or start over.
 
 - **Works offline.** Everything is saved on the phone first and sent when the server answers, even if the app is closed by then. If another device changed the same data meanwhile, the two versions are merged item by item. The last timetable and news stay readable.

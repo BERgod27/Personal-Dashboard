@@ -8,7 +8,7 @@
  *   - days, times, distances and amounts are read from his own words where they are there;
  *   - a number he did not write, or a food or task that cannot be found, is held back and shown
  *     with a button instead of being saved;
- *   - nothing here can delete, and everything saved can be undone.
+ *   - nothing here can delete, and everything saved or moved can be undone.
  *
  * plan() is pure (tests run it in Node); context(), apply(), undo() and answer() use the app.
  */
@@ -692,6 +692,7 @@
    * look-up, age: minutes ago }. Returns null when the message stands on its own, or
    *   undo:   entries to take back;  add: what takes their place, or once more ("o mesmo ao jantar")
    *   show:   the same look-up for another day ("e amanhã?")
+   *   move:   what is on the pages already goes to another day, see moveOf()
    *   say:    a plain answer
    *   before: { text, day, slot }, for the model and plan(): "e também um café"
    */
@@ -754,8 +755,93 @@
     return hit ? { type: e.type, data: d } : null;
   }
 
+  /*
+   * "Aquilo que está na página de comida muda para ontem": what is on the pages already goes to
+   * another day, or a meal to another meal. Read from his words alone, whoever added it. Returns null, or
+   *   move: { from, date, food, water, workouts: which kinds, slot and toSlot: only that meal, and where to,
+   *           names: only the food with one of these names, hold }   or   say: a question back
+   * page: only when he names the food as a whole. One meal, one food or a workout can also be about
+   * what was just said in the chat, so those are tried after the corrections.
+   */
+  var MOVE = /\b(?:mud[ae]r?|mudas|move|mover|pass[ae]r?|alter[ae]r?|transfer(?:e|ir|ere)?|troc[ae]r?|change|shift|switch)\b/, PUT = /\b(?:poe|poes|mete|metes|coloca|colocar|put)\b/;
+  var FOOD_PAGE = /\b(?:pagina|separador|aba|ecra|seccao|secao) (?:de |da |das |do |dos )?(?:comidas?|refeicoes|refeicao|alimentacao|meals?|food)\b|\b(?:meals?|food|refeicoes) (?:page|tab|screen)\b|\bnas refeicoes\b/g;
+  var FOOD = /\b(?:comidas?|refeicoes|refeicao|alimentos?|alimentacao|foods?|meals?|comi|ate|eaten)\b/g, WATER = /\b(?:water|agua)\b/g;
+  var WORKOUT = /\b(?:(?:pagina|separador|aba) (?:de |do |dos )?)?(?:treinos?|treinei|workouts?|training)\b(?: (?:page|tab|session))?/g;
+  var HERE = /\b(?:aquilo|isto|isso|tudo|o que|as coisas|everything|all|what|what's|stuff|things)\b/;
+  var AROUND = new RegExp('\\b(?:aquilo|isto|isso|tudo|todos?|todas?|que|esta|estao|tem|tenho|nas?|nos?|pagina|coisas?|regist(?:os?|ad[oa]s?|ei)|entradas?|everything|all|what|what\'?s|whats|there|that|those|these|this|things?|stuff|entries|entry|logged|log|page|had|ate|comi|bebi|dia|day|' +
+    'por favor|please|podes|consegues|can|could|you|quero|queria|want|meus?|minhas?|app|sao|eram?|foi|foram|was|were|afinal|actually|sorry|desculpa|nao|not|instead|tambem|also|too|and)\\b', 'g');
+  function moveOf(r, env, page) {
+    var low = r.low, asks = /\?\s*$/.test(low);
+    if (low.length > 120 || r.deleting || (asks && !/^\s*(?:por favor |please )?(?:podes|consegues|da para|can you|could you)\b/.test(low))) return null;
+    var all = FOOD_PAGE.test(low); FOOD_PAGE.lastIndex = 0;
+    var kinds = { food: all || low.search(FOOD) !== -1 && !/\bate\b/.test(low.replace(/\bate\b(?= (?:today|yesterday|last))/g, '').replace(/\bi ate\b/g, '')), water: all || low.search(WATER) !== -1, workouts: low.search(WORKOUT) !== -1 };
+
+    // Where to: the day or the meal right after the last "para".
+    var spots = [], left = low, mark = null, m, rx = /\b(?:para|pra|pro|to|into)\b/g;
+    r.dates.forEach(function (d) { spots.push({ at: d.at, end: d.at + d.len, day: d }); });
+    MEALS.forEach(function (k) { left = left.replace(k[1], function (w) { var at = arguments[arguments.length - 2]; spots.push({ at: at, end: at + w.length, slot: k[0] }); return blank(w, 0, w.length); }); });
+    spots.sort(function (a, b) { return a.at - b.at; });
+    function next(end) { // what follows, with nothing but small words in between
+      return spots.filter(function (s) { return s.at + 1 >= end && /^(?:\s|\b(?:o|a|the|my|be|on|dia|de|do|da|of|day)\b)*$/.test(low.slice(end, s.at)) || s.day && s.at < end && s.end > end; })[0];
+    }
+    while ((m = rx.exec(low))) { var goal = next(m.index + m[0].length); if (goal) mark = { at: m.index, len: m[0].length, to: goal }; }
+    var moves = MOVE.test(low), only = spots[spots.length - 1];
+    if (mark ? !moves && !(PUT.test(low) && (HERE.test(low) || all)) : true) { // "a comida de hoje é de ontem"
+      if (!only || !only.day || !(all || kinds.food && (HERE.test(low) || r.dates.length > 1))) return null;
+      if (!/\b(?:e|era|eram|sao|foi|foram|is|was|were) (?:de |do |from |for |para |em )?$/.test(low.slice(0, only.at) + (/^para /.test(low.slice(only.at)) ? 'para ' : '')) || /[a-z0-9]/.test(low.slice(only.end).replace(/^'s\b/, ''))) return null;
+      mark = { at: only.at, len: 0, to: only };
+    }
+    var to = mark.to, day = to.day ? to : null, meal = to.slot ? to : null;
+    var after = next(to.end); // "para o jantar de ontem", "para ontem ao jantar"
+    if (after && after !== to) { if (after.day && !day) day = after; else if (after.slot && !meal && /\b(?:ao|at)\b/.test(low.slice(to.end - 3, after.at))) meal = after; }
+    if (day && day.day.weekly) return null;
+    var from = spots.filter(function (s) { return s.day && s !== day; }), slots = spots.filter(function (s) { return s.slot && s !== meal; });
+    if (from.length > 1 || slots.length > 1) return null;
+
+    spots.forEach(function (s) { left = blank(left, s.at, s.end - s.at); });
+    if (mark.len) left = blank(left, mark.at, mark.len);
+    [FOOD_PAGE, FOOD, WATER, WORKOUT, MOVE, PUT, AROUND].forEach(function (x) { left = left.replace(new RegExp(x.source, 'g'), ' '); });
+    left = left.replace(/[^a-z0-9 -]/g, ' ').replace(/\b(?:(?:[a-z]|na|no|em|de|da|do|as|os|ao|on|in|at|of|it|is|my|the|and|um|uma)\b ?)+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (/\d/.test(left)) return null;
+    var whole = kinds.food || kinds.water, names = null, hit;
+    if (left) {
+      if (kinds.workouts || whole || !moves) return null;
+      hit = env.findFood(left, 'piece'); // "muda a banana para ontem"
+      if (hit.length !== 1 || !hit[0].food) return null;
+      names = [hit[0].food.name, left];
+    }
+    if (page && !(all || kinds.food && !slots.length)) return null;
+    var today = env.today, date = day ? resolve(day.day, today, true) : null;
+    if (!whole && !kinds.workouts && !slots.length && !names) {
+      return HERE.test(low) && day && date < today ? { say: 'What should I move: the food, the water or the workout?' } : null;
+    }
+    if (kinds.workouts && (whole || slots.length || !day)) return null;
+    // "Muda o jantar para sexta" is about a plan, not about what he ate.
+    if (!whole && day && (date > today || day.day.wd != null && day.day.mod !== 'last')) return null;
+    var start = from[0] ? resolve(from[0].day, today, true) : date === today ? addDays(today, -1) : today;
+    if (!day) date = start;
+    if (date === start && (!meal || !slots.length && !names || slots.length && slots[0].slot === meal.slot)) return null;
+    var move = { from: start, date: date };
+    if (kinds.workouts) move.workouts = true;
+    if (kinds.food || slots.length || names) move.food = true;
+    if (kinds.water && !slots.length) move.water = true;
+    if (all) move.page = true;
+    if (slots.length) move.slot = slots[0].slot;
+    if (meal) move.toSlot = meal.slot;
+    if (names) move.names = names;
+    var out = { move: move };
+    if (date > today) out.hold = 'That day is still to come. Move it anyway?';
+    return out;
+  }
+
   function follow(text, past, env) {
-    var r = read(text), low = r.low.trim(), last = past[0];
+    var r = read(text), first = moveOf(r, env, !past.some(moved)); // after a move, another one is not a correction of it
+    return first && first.move ? first : followUp(r, past, env) || moveOf(r, env) || onward(r, past[0]);
+  }
+  function moved(last) { return (last.entries || []).some(function (e) { return e.type === 'move'; }); }
+  function onward(r, last) { return last && !moved(last) && last.age <= SHORT && r.low.trim().length <= 80 && !/\?\s*$/.test(r.low) && !r.deleting && GO_ON.test(r.low.trim()) ? { before: beforeOf(last) } : null; }
+  function followUp(r, past, env) {
+    var low = r.low.trim(), last = past[0];
     if (!last || last.age > LONG || low.length > 80) return null;
     var question = /\?$/.test(low), recent = last.age <= SHORT;
     var near = past.filter(function (p) { return p.age <= LONG; }), all = [];
@@ -780,7 +866,7 @@
     }
 
     var again = low.match(ONCE_MORE);
-    if (again && those.length && recent) {
+    if (again && those.length && recent && those.every(function (e) { return e.type !== 'move'; })) {
       var bare = r.bare.replace(again[0], ' ');
       if (!read(bare).plain.replace(FILLER, ' ').trim()) {
         var add = those.map(function (e) {
@@ -824,14 +910,14 @@
         }
       }
     }
-    return recent && GO_ON.test(low) ? { before: beforeOf(last) } : null;
+    return null;
   }
   // May a message the model could not place be about the one before?
-  function mayGoOn(text, last) { var r = read(text); return last.age <= SHORT && r.low.length <= 80 && !/\?/.test(r.low) && !ASKING.test(r.low) && !r.deleting && !r.negative; }
+  function mayGoOn(text, last) { var r = read(text); return last.age <= SHORT && !moved(last) && r.low.length <= 80 && !/\?/.test(r.low) && !ASKING.test(r.low) && !r.deleting && !r.negative; }
   function late(list, env) { list.forEach(function (e) { if (tooSoon(e, env)) e.hold = TOO_SOON; }); return list; }
   /* What a message takes over from the one before it. */
   function beforeOf(last) {
-    var logs = (last.entries || []).filter(function (e) { return live(e) && e.type !== 'task' && e.type !== 'event'; }), meal = logs.filter(function (e) { return e.type === 'food'; }).pop();
+    var logs = (last.entries || []).filter(function (e) { return live(e) && ['task', 'event', 'move'].indexOf(e.type) === -1; }), meal = logs.filter(function (e) { return e.type === 'food'; }).pop();
     return { text: last.text, day: logs.length ? logs[logs.length - 1].data.date : null, slot: meal ? meal.data.slot : null };
   }
   /* The model was shown the message before too, so what is only about that one goes. */
@@ -855,7 +941,7 @@
     'comprar?|ligar?|telefonar|pagar?|marcar|enviar|mandar|entregar|estudar|rever|ler|acabar|terminar|lavar|limpar|arrumar|arranjar|preparar|imprimir|renovar|devolver|levar|buscar|ir|tratar|responder|escrever|assinar|fazer|encomendar|reservar|trazer|vender|trocar) (?!me |us )');
   var ASKING = /^(what|when|which|how much|how many|did i|have i|do i|am i|que |o que|quando|quant[ao]s?|qual|quais|ja )/;
   var OWN = /\b(i|my|me|i've|tenho|comi|bebi|fiz|corri|treinei|pesei|peso|consumi|meus?|minhas?|falta|faltam)\b/;
-  var CANT_DELETE = 'I can’t delete or change what is already there, so nothing changed. Undo works for everything I added.';
+  var CANT_DELETE = 'I can’t delete what is already there, so nothing changed. Undo works for everything I added.';
   var RECORD = /^(?:please |can you |could you |podes )?(?:log|add|record|save|track|note|regista|registar|anota|adiciona|mete|marca|poe|cria)\b/;
   function questionFor(r) {
     if (ABOUT.workouts.test(r.low)) return 'Which exercise did you do, and how many sets and reps?';

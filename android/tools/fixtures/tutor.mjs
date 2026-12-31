@@ -213,6 +213,12 @@ const plays = () => [
   play([FIRST.eggs, { wait: 40, say: 'and a banana' }, { wait: 13 * 60, say: 'actually it was 3' }]),
   // the model's trouble
   play([FIRST.eggs, { say: FIRST.water, fails: 'CANCELLED: out of memory' }, FIRST.water, { say: FIRST.run, stop: true }, FIRST.run]),
+  // what is on the pages already, to another day or meal
+  play(['Aquilo que esta na pagina de comida muda para ontem', { tap: [1, 0] }, { tap: [1, 0] }, 'não, para anteontem', 'desfaz']),
+  play([FIRST.eggs, FIRST.water, 'move everything on the food page to yesterday', { tap: [1, 0] }, { tap: [5, 0] }]),
+  play(['passa o pequeno-almoço de hoje para o jantar de ontem', 'muda a banana para o lanche', 'muda a banana de ontem para hoje', 'desfaz', 'desfaz']),
+  play(['muda o treino de ontem para hoje', 'apaga isso', 'muda o treino de hoje para ontem', 'muda o almoço para ontem', 'muda a água para ontem']),
+  play(['muda a comida para amanhã', { tap: [1, 0] }, { tap: [1, 0] }]), play(['muda tudo para ontem', 'a comida', FIRST.coffee]),
   // pounds and miles
   play([FIRST.bench, FIRST.run, 'ran 3 miles in 25 min', 'foram 30 minutos', { tap: [1, 0] }], inPounds),
 ];

@@ -73,7 +73,7 @@ class Message internal constructor(internal val json: JsonObject) {
     val detail: String? = json.text("detail")
 
     /** What goes over its entries. */
-    val label: String get() = if (entries.all { it.isDone || it.hold != null }) "Ticked off" else if (json.flag("changed")) "Changed" else "Added"
+    val label: String get() = if (entries.all { it.isDone || it.hold != null }) "Ticked off" else if (entries.all { it.isMove || it.hold != null }) "Moved" else if (json.flag("changed")) "Changed" else "Added"
 
     /** The question it ends with, and what that was about. */
     internal val question: String? = json.text("ask")
@@ -256,6 +256,10 @@ class Tutor(private val dashboard: Dashboard, val model: TutorModel, private val
     /** What needs no model: a correction, the same once more, or a look-up of another day. */
     private fun goOn(next: Follow, text: String, past: List<Past>) {
         if (!next.say.isNullOrEmpty()) return reply("ask" to json(next.say), "asked" to json(text))
+        if (next.move != null) {
+            val (entry, say) = data.move(next.move, next.moveHold)
+            return if (entry == null) reply("say" to json(say)) else reply(entries(listOf(if (entry.hold == null) data.apply(entry) else entry)))
+        }
         if (next.show != null) return reply("show" to data.answer(next.show).json, "looked" to next.show)
         val undone = next.undo.map { (message, entry) -> past[message].message.entries[entry] }
         withdraw(undone)
