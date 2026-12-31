@@ -5,8 +5,8 @@
 //
 //   node android/tools/web-fixtures.mjs     (from the repo root; needs nothing installed)
 //
-// Run it again after changing js/core.js, js/modules/*.js or a page in modules/, then run the
-// Android tests.
+// Run it again after changing js/core.js, js/tutor*.js, js/modules/*.js or a page in modules/, then
+// run the Android tests.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +14,7 @@ import vm from 'node:vm';
 import uniPages from './fixtures/uni.mjs';
 import mealsPages, { foods } from './fixtures/meals.mjs';
 import newsPages from './fixtures/news.mjs';
+import tutorPages from './fixtures/tutor.mjs';
 import workouts, { gym } from './fixtures/workouts.mjs';
 
 process.env.TZ = 'Europe/Lisbon';
@@ -167,11 +168,34 @@ for (let d = '2026-09-28'; d <= '2026-10-13'; d = w.D.addDays(d, 1)) days.push(d
 days.push('2028-02-29', '2028-03-07');
 
 const area = (item) => w.Dashboard.category(item.category).id;
+
+// ---------------------------------------------------------------- backups of the planner
+
+const backup = w.Store.exportJSON();
+const event = (rest) => `{"events":[{"id":"e1",${rest}}]}`;
+const backups = [
+  backup, JSON.stringify(planner), `\n\t ${backup} \r\n`, `\ufeff${backup}`, backup.slice(0, -20), `${backup}${backup}`, `${backup} (sent from my phone)`,
+  '{"events":[]}', '{"tasks":[{"id":"t1","title":"x"}],"notes":null,"modules":"x","schema":7,"more":1}', '{"events":{},"tasks":[]}', '{"events":[],"notes":5,"modules":true}',
+  JSON.stringify(meals), JSON.stringify(planner.modules.workout), '{"events":{},"tasks":{}}', '{}', '[]', '[{"events":[]}]', 'null', '5', '"text"', 'hello', '{', '',
+  event('"title":"a \\n b \\" c \\\\"'), event('"title":"line\nbreak"'), event('"title":"tab\there"'), event('"title":plain'), event('“title”:"x"'), event('"title":“x”'), event("'title':'x'"),
+  event('"done":true,"x":false,"y":null,"z":-1.5'), event('"done":True'), event('"n":01'), event('"n":1.'), event('"n":.5'), event('"n":+1'), event('"n":NaN'), event('"n":1,'), event('"n":[1,]'), event('"n":0x1F'),
+];
+const restored = (text) => {
+  try { w.Store.importJSON(text.trim()); } catch { return null; } // js/app.js trims it
+  return plain(w.Store.get());
+};
+const savedPlanner = backups.map((text) => ({ text, planner: restored(text) }));
+w.Store.reset();
+const blankPlanner = plain(w.Store.get());
+restored(backup);
 const fixtures = {
   note: 'Written by android/tools/web-fixtures.mjs from the web app. Do not edit by hand.',
   quick,
   docs: { planner, meals, uni },
   today: '2026-10-05',
+  backup,
+  backups: savedPlanner,
+  blankPlanner,
   days: days.map((date) => ({
     date,
     events: w.Dashboard.eventsFor(date).map((e) => ({ ...pick(e, ['id', 'title', 'source']), start: e.start || null, end: e.end || null, category: area(e), weekly: !!e.weekly, sample: !!e.sample })),
@@ -191,6 +215,7 @@ write('../core/src/test/resources/web.json', fixtures);
 write('../core/src/test/resources/uni.json', { note: fixtures.note, uni: uniPages() });
 write('../core/src/test/resources/workouts.json', { note: fixtures.note, ...workouts });
 write('../core/src/test/resources/meals.json', { note: fixtures.note, ...mealsPages });
+write('../core/src/test/resources/tutor.json', { note: fixtures.note, ...tutorPages() });
 write('../core/src/test/resources/news.json', { note: fixtures.note, ...(await newsPages()) });
 writeFileSync(new URL('../core/src/main/resources/gym.json', import.meta.url), JSON.stringify(gym).replace(/\],\["/g, '],\n["') + '\n');
 write('../core/src/main/resources/foods.json', foods, 4);

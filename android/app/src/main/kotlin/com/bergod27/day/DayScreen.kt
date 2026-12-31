@@ -1,6 +1,12 @@
 package com.bergod27.day
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +31,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -50,6 +58,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -66,6 +75,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.bergod27.day.core.Dashboard
 import com.bergod27.day.core.DashboardState
 import com.bergod27.day.core.SyncStatus
+import com.bergod27.day.core.Tutor
 import com.bergod27.day.core.UniConnections
 import java.time.Instant
 import java.time.LocalDateTime
@@ -73,9 +83,9 @@ import java.time.ZoneId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** The whole app: sign-in, or the page between the top bar and the tab bar. */
+/** The whole app: sign-in, or the page between the top bar and the tab bar, with the chat over it. */
 @Composable
-fun DayScreen(dashboard: Dashboard, clock: () -> Instant = Instant::now) {
+fun DayScreen(dashboard: Dashboard, tutor: Tutor, clock: () -> Instant = Instant::now) {
     val state by dashboard.state.collectAsStateWithLifecycle()
     LifecycleStartEffect(dashboard) {
         dashboard.start()
@@ -91,10 +101,16 @@ fun DayScreen(dashboard: Dashboard, clock: () -> Instant = Instant::now) {
     val page = rememberGraphicsLayer()
     val toasts = remember { Toasts() }
     val training = remember(dashboard) { Training(state.workout) { dashboard.keepWorkout(it) } }
-    val roomBelow = if (training.rest == null) TAB_BAR_ROOM else TAB_BAR_ROOM + REST_BAR_ROOM
+    val barsBelow = if (training.rest == null) TAB_BAR_ROOM else TAB_BAR_ROOM + REST_BAR_ROOM
+    val canAsk = state.loaded && (training.rest == null || tab != Tab.WORKOUTS)   // up there it would cover the sets to tick
     var connecting by remember { mutableStateOf(false) }
-    CompositionLocalProvider(LocalToasts provides toasts, LocalRoomBelow provides roomBelow) {
-        Box(Modifier.fillMaxSize()) {
+    var backingUp by rememberSaveable { mutableStateOf(false) }   // still open when Android made room for the file picker
+    var asking by rememberSaveable { mutableStateOf(false) }
+    val chat = remember { MutableTransitionState(asking) }.also { it.targetState = asking }
+    val covered = chat.isIdle && chat.currentState
+    val typed = rememberTextFieldState()   // in the chat's box
+    CompositionLocalProvider(LocalToasts provides toasts, LocalRoomBelow provides if (canAsk) barsBelow + ASK_ROOM else barsBelow) {
+        Box((if (asking) Modifier.clearAndSetSemantics {} else Modifier).fillMaxSize().drawWithContent { if (!covered) drawContent() }) {
             Box(Modifier.fillMaxSize().recordedIn(page), Alignment.Center) {
                 if (!state.loaded) FirstLoad(state.sync) else kept.SaveableStateProvider(tab) {
                     when (tab) {
@@ -106,13 +122,21 @@ fun DayScreen(dashboard: Dashboard, clock: () -> Instant = Instant::now) {
                     }
                 }
             }
-            TopBar(dashboard, state, { connecting = true }, Modifier.frosted(page))
+            TopBar(dashboard, state, { connecting = true }, { backingUp = true }, Modifier.frosted(page))
             Column(Modifier.align(Alignment.BottomCenter), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
                 RestBar(training, clock, page)
                 FontScaleAtMost(1f) { TabBar(tab, { tab = it }, page) }
             }
+            val aboveBars = freeArea.add(WindowInsets(bottom = barsBelow))
+            if (canAsk) FontScaleAtMost(1.3f) { AskButton(tutor, page, { asking = true }, Modifier.align(Alignment.BottomEnd).windowInsetsPadding(aboveBars).padding(horizontal = 16.dp, vertical = 12.dp)) }
             // Clear of the bars, or of the keyboard when that is higher.
-            ToastBar(toasts, page, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(freeArea.add(WindowInsets(bottom = roomBelow)).union(WindowInsets.ime)).padding(12.dp))
+            ToastBar(toasts, page, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(aboveBars.union(WindowInsets.ime)).padding(12.dp))
+        }
+    }
+    AnimatedVisibility(chat, enter = fadeIn(tween(240, easing = EASE_OUT)) + slideInVertically(tween(240, easing = EASE_OUT)) { it / 100 }, exit = fadeOut(tween(120))) {
+        TutorScreen(tutor, state.chat, typed, { asking = false }) { page ->
+            asking = false
+            tab = when (page) { "uni" -> Tab.UNI; "workouts" -> Tab.WORKOUTS; "meals" -> Tab.MEALS; else -> Tab.TODAY }
         }
     }
     state.notice?.let {
@@ -122,6 +146,7 @@ fun DayScreen(dashboard: Dashboard, clock: () -> Instant = Instant::now) {
         }
     }
     if (connecting) ConnectionsDialog(remember(dashboard) { UniConnections(dashboard) }) { connecting = false }
+    if (backingUp && state.loaded) BackupDialog(state.planner, now.toLocalDate(), dashboard::edit) { backingUp = false }
 }
 
 @Composable
@@ -149,7 +174,7 @@ private fun rememberNow(clock: () -> Instant): LocalDateTime {
 }
 
 @Composable
-private fun TopBar(dashboard: Dashboard, state: DashboardState, onConnect: () -> Unit, modifier: Modifier) {
+private fun TopBar(dashboard: Dashboard, state: DashboardState, onConnect: () -> Unit, onBackup: () -> Unit, modifier: Modifier) {
     Row(
         modifier.fillMaxWidth()
             .drawBehind { drawLine(Tokens.glassBorder, Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
@@ -158,7 +183,7 @@ private fun TopBar(dashboard: Dashboard, state: DashboardState, onConnect: () ->
     ) {
         Brand(Modifier.weight(1f))
         SyncDot(state.sync, Modifier.semantics { contentDescription = state.sync.label; liveRegion = LiveRegionMode.Polite })
-        AccountMenu(dashboard, state, onConnect)
+        AccountMenu(dashboard, state, onConnect, onBackup)
     }
 }
 
@@ -178,7 +203,7 @@ private fun SyncDot(sync: SyncStatus, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun AccountMenu(dashboard: Dashboard, state: DashboardState, onConnect: () -> Unit) {
+private fun AccountMenu(dashboard: Dashboard, state: DashboardState, onConnect: () -> Unit, onBackup: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<SignOutQuestion?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -207,6 +232,7 @@ private fun AccountMenu(dashboard: Dashboard, state: DashboardState, onConnect: 
                 }
                 HorizontalDivider(Modifier.padding(bottom = 4.dp), color = Tokens.border)
                 MenuItem(Icon.UNI, "Uni connections") { open = false; onConnect() }
+                if (state.loaded) MenuItem(Icon.BACKUP, "Data and backup") { open = false; onBackup() }
                 MenuItem(Icon.WEBSITE, "Open the website") { open = false; links.open(BuildConfig.SERVER) }
                 MenuItem(Icon.SIGN_OUT, "Sign out") { open = false; signOut(everywhere = false) }
                 MenuItem(Icon.DEVICES, "Sign out on all devices", Tokens.danger) { open = false; asking = SignOutQuestion.EVERYWHERE }
@@ -242,6 +268,7 @@ val freeArea: WindowInsets @Composable get() = WindowInsets.systemBars.union(Win
 /** Room the page keeps free at its end, so its last card can scroll clear of the bars. */
 val LocalRoomBelow = compositionLocalOf { TAB_BAR_ROOM }
 private val TAB_BAR_ROOM = 72.dp
+private val ASK_ROOM = 56.dp
 
 @Composable
 private fun TabBar(chosen: Tab, onChoose: (Tab) -> Unit, page: GraphicsLayer) {

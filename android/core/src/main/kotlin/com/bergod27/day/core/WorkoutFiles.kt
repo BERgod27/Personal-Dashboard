@@ -30,7 +30,7 @@ fun Workouts.import(text: String, now: Instant = Instant.now()): WorkoutImport {
 }
 
 private fun Workouts.importBackup(text: String): WorkoutImport {
-    val json = parseObject(text)
+    val json = readBackup(text)
     // A backup of the whole dashboard has the workouts further in.
     val log = listOfNotNull(json, json?.obj("modules")?.obj("workout")).find { it["sessions"] is JsonArray }
         ?: return WorkoutImport(emptyList(), "That is not a workouts backup")

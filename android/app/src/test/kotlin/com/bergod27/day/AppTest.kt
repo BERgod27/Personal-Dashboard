@@ -1,9 +1,14 @@
 package com.bergod27.day
 
 import android.graphics.Bitmap
+import android.net.Uri
 import android.view.View
 import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalUriHandler
@@ -24,6 +29,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityOptionsCompat
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -31,6 +37,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.bergod27.day.core.Dashboard
 import com.bergod27.day.core.DashboardState
 import com.bergod27.day.core.RealServer
+import com.bergod27.day.core.Tutor
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDateTime
@@ -64,9 +71,11 @@ abstract class AppTest(time: String) {
     protected val server = RealServer(dir)
     protected var now: LocalDateTime = LocalDateTime.parse(time)
     protected val opened = mutableListOf<String>()   // in the browser
+    protected lateinit var picked: File   // in the phone's file picker
     private lateinit var back: OnBackPressedDispatcher
     private lateinit var view: View
     protected open val images = Pictures { null }   // a test takes nothing from the internet
+    protected val model = FakeModel()
 
     @Before
     fun startServer() {
@@ -84,12 +93,18 @@ abstract class AppTest(time: String) {
 
     protected fun device(name: String) = Dashboard(File(dir, name), server.api(), scope, saveDelay = 20.milliseconds).also { runBlocking { it.open() } }
 
-    protected fun open(dashboard: Dashboard) = screen.setContent {
+    protected fun open(dashboard: Dashboard) = Tutor(dashboard, model, scope, ::instant).let { tutor -> screen.setContent {
         back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
         view = LocalView.current
         val browser = object : UriHandler { override fun openUri(uri: String) { opened += uri } }
-        CompositionLocalProvider(LocalUriHandler provides browser, LocalPictures provides images) { DayTheme { DayScreen(dashboard) { now.atZone(ZoneId.systemDefault()).toInstant() } } }
+        CompositionLocalProvider(LocalUriHandler provides browser, LocalPictures provides images, LocalActivityResultRegistryOwner provides picker) { DayTheme { DayScreen(dashboard, tutor, ::instant) } }
+    } }
+    private val picker = object : ActivityResultRegistryOwner {
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) { dispatchResult(requestCode, Uri.fromFile(picked)) }
+        }
     }
+    private fun instant() = now.atZone(ZoneId.systemDefault()).toInstant()
 
     /** The app on a phone that is signed in and has the account's data. */
     protected fun signedIn(prepare: (Dashboard) -> Unit = {}) = device("phone").also { phone ->

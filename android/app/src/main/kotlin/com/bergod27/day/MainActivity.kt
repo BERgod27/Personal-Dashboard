@@ -8,17 +8,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 
 class MainActivity : ComponentActivity() {
-    private val dashboard get() = (application as DayApp).dashboard
+    private val app get() = application as DayApp
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val dark = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = dark, navigationBarStyle = dark)
-        setContent { DayTheme { DayScreen(dashboard) } }
+        setContent { DayTheme { DayScreen(app.dashboard, app.tutor) } }
     }
 
     override fun onStop() {
         super.onStop()   // by now the screen has saved what was being typed
-        if (dashboard.state.value.unsent) SendJob.schedule(this)
+        if (app.dashboard.state.value.unsent) SendJob.schedule(this)
     }
 }

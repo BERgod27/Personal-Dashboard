@@ -108,7 +108,7 @@ class Meals(internal val doc: JsonObject) {
     }
 
     /** What goes in the log for [items]. */
-    private fun entries(items: List<Ingredient>): List<Eaten> = items.mapNotNull { (id, grams) ->
+    internal fun entries(items: List<Ingredient>): List<Eaten> = items.mapNotNull { (id, grams) ->
         food(id)?.let { food -> Eaten(food.name, grams, food.macros(grams).run { Macros(roundTo(kcal, 1), roundTo(protein, 1), roundTo(carbs, 1), roundTo(fat, 1)) }) }
     }
     internal fun entries(pick: Pick, grams: Double): List<Eaten> = when (pick) {
@@ -231,4 +231,4 @@ internal fun noMeals(): JsonObject = NEW_MEALS
 fun Meals.backup(pretty: Boolean = true): String = doc.complete().toText(pretty)
 
 /** A backup read back; null when the text is something else. */
-internal fun readMealsBackup(text: String): JsonObject? = parseObject(text.trim())?.takeIf { it.int("version") == 1 && it.obj("log") != null }?.complete()
+internal fun readMealsBackup(text: String): JsonObject? = readBackup(text)?.takeIf { it.int("version") == 1 && it.obj("log") != null }?.complete()
