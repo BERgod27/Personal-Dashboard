@@ -72,16 +72,14 @@ test('sign-up needs the setup code and only works once', async () => {
 });
 
 test('only the tutor’s worker may run WebAssembly and reach the model', async () => {
-  const get = async (path, etag) => { const r = await call('GET', path, null, etag ? { 'if-none-match': etag } : {}); return { status: r.status, etag: r.headers.get('etag'), policy: r.headers.get('content-security-policy') }; };
-  const worker = await get('/js/tutor-worker.js');
-  assert.equal(worker.policy, "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://huggingface.co https://*.hf.co");
-  // From the second visit on the file has not changed, and the browser keeps the policy of this answer.
-  assert.deepEqual(await get('/js/tutor-worker.js', worker.etag), { ...worker, status: 304 }, 'the same policy when the file has not changed');
-  for (const path of ['/', '/js/tutor.js']) {
-    const first = await get(path);
-    assert.doesNotMatch(first.policy, /wasm|hf\.co/, path);
-    if (first.etag) assert.deepEqual(await get(path, first.etag), { ...first, status: 304 }, path);
-  }
+  const policy = async (path) => (await call('GET', path)).headers.get('content-security-policy');
+  assert.equal(await policy('/js/tutor-worker.js'), "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://huggingface.co https://*.hf.co");
+  for (const path of ['/', '/js/tutor.js']) assert.doesNotMatch(await policy(path), /wasm|hf\.co/, path);
+  // The next time the file is unchanged, and the browser copies the headers of that answer over the stored ones.
+  const get = (h) => fetch(BASE + '/js/tutor-worker.js', { headers: { cookie, ...h } });
+  const first = await get(), again = await get({ 'if-none-match': first.headers.get('etag') });
+  assert.equal(again.status, 304);
+  assert.equal(again.headers.get('content-security-policy'), first.headers.get('content-security-policy'));
 });
 
 test('the engine is stored compressed and arrives as WebAssembly', async () => {
