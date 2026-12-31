@@ -1541,12 +1541,31 @@
       commitOutside(state);
       return added.map(function (e) { return e.id; });
     },
-    removeLogged: function (date, ids) {
-      var state = load(), day = state.log[date] || {};
-      SLOTS.forEach(function (s) {
-        if (day[s[0]]) day[s[0]] = day[s[0]].filter(function (e) { return ids.indexOf(e.id) === -1; });
+    // On any day: he may have moved them since.
+    removeLogged: function (ids) {
+      var state = load();
+      Object.keys(state.log).forEach(function (date) {
+        var day = state.log[date];
+        SLOTS.forEach(function (s) {
+          if (day[s[0]] && day[s[0]].some(function (e) { return ids.indexOf(e.id) !== -1; })) day[s[0]] = day[s[0]].filter(function (e) { return ids.indexOf(e.id) === -1; });
+        });
       });
       commitOutside(state);
+    },
+    // Puts logged entries on another day. places: { id: slot }, the slot each one goes to.
+    moveLogged: function (from, to, places) {
+      var state = load(), was = state.log[from] || {}, moved = [];
+      SLOTS.forEach(function (s) {
+        var list = was[s[0]] || [], going = list.filter(function (e) { return places[e.id]; });
+        if (!going.length) return;
+        was[s[0]] = list.filter(function (e) { return !places[e.id]; });
+        moved = moved.concat(going);
+      });
+      moved.forEach(function (e) {
+        var day = state.log[to] = state.log[to] || {}, slot = places[e.id];
+        day[slot] = (day[slot] || []).concat([e]);
+      });
+      if (moved.length) commitOutside(state);
     },
     // Body weight for a day. Returns what was there before (0 for nothing), which undoes it.
     setWeight: function (kg, date) {

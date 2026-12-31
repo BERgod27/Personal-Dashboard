@@ -1,6 +1,7 @@
 /*
  * Ask tutor, the part that reads and writes the app's own data:
  *   context()      what the checks in tutor-actions.js need to know about today
+ *   move(q)        an entry for what goes to another day, or a sentence when there is nothing to move
  *   apply(entry)   saves one entry and returns what undo needs, as plain data the chat can keep
  *   undo(entry)    takes it back, also after a reload
  *   describe(entry)  how an entry reads in the chat
@@ -70,6 +71,34 @@
     };
   }
 
+  /* ---------- from one day to another ---------- */
+
+  function foodToMove(d) {
+    if (!d.food || !meals()) return [];
+    var names = d.names && d.names.map(A.flat);
+    return meals().logged(d.from).filter(function (e) { return (!d.slot || e.slot === d.slot) && (!names || names.indexOf(A.flat(e.name)) !== -1); });
+  }
+  function waterToMove(d) { return d.water && meals() ? meals().summary(d.from).water : 0; }
+  function workoutsToMove(d) { return d.workouts ? workouts().sessions.filter(function (s) { return s.date === d.from; }) : []; }
+  function setDate(ids, from, to) {
+    var w = workouts();
+    w.sessions.forEach(function (s) { if (ids.indexOf(s.id) !== -1 && s.date === from) s.date = to; });
+    saveWorkouts(w);
+  }
+  // What moveOf() in tutor-actions.js asked for, as an entry for the chat; or, when there is nothing to move, a sentence.
+  function move(q) {
+    var d = Object.assign({}, q.move), parts = [], food = foodToMove(d), water = waterToMove(d), sessions = workoutsToMove(d);
+    if (food.length) parts.push(food.length > 3 ? list(food.length, 'food') : food.map(function (e) { return e.name; }).join(', '));
+    if (water) parts.push(water + ' ml of water');
+    if (sessions.length) parts.push(sessions.length > 1 ? list(sessions.length, 'workout') : sessions[0].title || 'Workout');
+    if (!parts.length) {
+      var what = d.names ? d.names[0] : d.slot ? A.SLOT_NAMES[d.slot].toLowerCase() : d.workouts ? 'workout' : d.food ? 'food' : 'water';
+      return { say: 'There is no ' + what + ' logged ' + dayName(d.from) + ', so nothing was moved.' };
+    }
+    d.title = parts.join(' and ');
+    return { entry: Object.assign({ type: 'move', data: d }, q.hold ? { hold: q.hold } : {}) };
+  }
+
   /* ---------- saving and taking back ---------- */
 
   function category(title) { return Dashboard.parseQuick(title, D.today()).category; }
@@ -109,10 +138,28 @@
         all.events.push({ id: id, title: d.title, date: d.date, start: d.start || null, end: d.end || null, category: category(d.title), weekly: !!d.weekly, notes: '' });
       });
       return { id: id };
+    },
+    move: function (d) {
+      var places = {}, u = {}, food = foodToMove(d), water = waterToMove(d), sessions = workoutsToMove(d);
+      if (food.length) {
+        food.forEach(function (e) { places[e.id] = d.toSlot || e.slot; });
+        meals().moveLogged(d.from, d.date, places);
+        u.food = food.map(function (e) { return [e.id, e.slot]; });
+      }
+      if (water) { meals().addWater(-water, d.from); meals().addWater(water, d.date); u.water = water; }
+      if (sessions.length) { u.sessions = sessions.map(function (s) { return s.id; }); setDate(u.sessions, d.from, d.date); }
+      return u;
     }
   };
   var UNDO = {
-    food: function (d, u) { meals().removeLogged(d.date, u.ids); },
+    food: function (d, u) { meals().removeLogged(u.ids); },
+    move: function (d, u) {
+      var places = {}, water = u.water ? Math.min(u.water, meals().summary(d.date).water) : 0;
+      (u.food || []).forEach(function (x) { places[x[0]] = x[1]; });
+      if (u.food) meals().moveLogged(d.date, d.from, places);
+      if (water) { meals().addWater(-water, d.date); meals().addWater(water, d.from); }
+      if (u.sessions) setDate(u.sessions, d.date, d.from);
+    },
     water: function (d) { meals().addWater(-d.ml, d.date); },
     weight: function (d, u) {
       var now = meals().setWeight(u.before, d.date);
@@ -152,6 +199,9 @@
       case 'cardio': return { title: d.exercise, detail: (cardioText(d.km, d.min) || 'Workout') + on };
       case 'task': return { title: d.title, detail: 'Task' + (d.due ? ' · due ' + dayName(d.due) : ' · no date') };
       case 'done': return { title: d.title, detail: 'Ticked off' };
+      case 'move':
+        var there = d.toSlot ? A.SLOT_NAMES[d.toSlot] : '', here = d.slot ? A.SLOT_NAMES[d.slot] : '', same = d.from === d.date;
+        return { title: d.title, detail: 'From ' + (same ? here || dayName(d.from) : (here ? here + ' ' : '') + dayName(d.from)) + ' to ' + (there + (same ? '' : ' ' + dayName(d.date))).trim() };
       case 'event': return { title: d.title, detail: (d.weekly ? 'Every ' + A.DAYS[D.weekday(d.date)] + ' from ' + dayName(d.date) : cap(dayName(d.date))) + (d.start ? ' · ' + d.start + ' to ' + d.end : ' · all day') };
     }
   }
@@ -233,5 +283,5 @@
     return out.map(function (x) { return (x.n > 1 ? x.n + ' × ' : '') + x.t; }).join(', ');
   }
 
-  window.TutorData = { context: context, apply: apply, undo: undo, describe: describe, answer: answer, dayName: dayName };
+  window.TutorData = { context: context, move: move, apply: apply, undo: undo, describe: describe, answer: answer, dayName: dayName };
 })();

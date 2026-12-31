@@ -165,7 +165,7 @@ test('a message can correct, repeat, take back or go on from the one before', ()
 });
 
 test('nothing is deleted, made up or saved for a question', () => {
-  const app = open(TUESDAY, TASKS), refused = 'I can’t delete or change what is already there, so nothing changed. Undo works for everything I added.';
+  const app = open(TUESDAY, TASKS), refused = 'I can’t delete what is already there, so nothing changed. Undo works for everything I added.';
   for (const [text, calls, want] of [
     ['apaga a tarefa das propinas', [['complete_task', { title: 'propinas' }]], refused],
     ['apaga o último treino', [['look_up', { what: 'workouts' }]], refused],
@@ -239,6 +239,49 @@ test('everything it saves shows up in the app, and Undo puts back what was there
   // As after a reload: the chat only keeps plain data.
   plain(said).reverse().forEach((e) => app.TutorData.undo(e));
   assert.deepEqual(app.saved(), before);
+});
+
+test('what is logged goes to another day or meal, and back', () => {
+  const setUp = () => {
+    const app = open(TUESDAY, TASKS), m = app.PDModules.meals;
+    m.logFood('2027-02-16', 'lunch', 'banana', 120); m.logFood('2027-02-16', 'breakfast', 'oats', 80); m.logFood('2027-02-15', 'dinner', 'oats', 40); m.addWater(500, '2027-02-16'); m.addWater(250, '2027-02-15');
+    app.Store.update((d) => { d.modules.workout = { version: 1, unit: 'kg', sessions: [{ id: 's1', date: '2027-02-16', title: 'Push', notes: '', exercises: [{ name: 'Bench press', sets: [{ reps: 8, weight: 60 }] }], createdAt: 1 }] }; });
+    return app;
+  };
+  const on = (app, date) => [...app.PDModules.meals.logged(date).map((e) => `${e.slot} ${e.grams}`), app.PDModules.meals.summary(date).water].join(', ');
+  for (const [text, want, today, yesterday] of [
+    ['Aquilo que esta na pagina de comida muda para ontem', 'Flocos de aveia, Banana and 500 ml of water · From today to yesterday', '0', 'breakfast 80, lunch 120, dinner 40, 750'],
+    ['o que está na página de refeições era de ontem', 'Flocos de aveia, Banana and 500 ml of water · From today to yesterday', '0', 'breakfast 80, lunch 120, dinner 40, 750'],
+    ['Move everything on the food page to yesterday, please', 'Flocos de aveia, Banana and 500 ml of water · From today to yesterday', '0', 'breakfast 80, lunch 120, dinner 40, 750'],
+    ['podes mudar a comida de hoje para ontem?', 'Flocos de aveia, Banana · From today to yesterday', '500', 'breakfast 80, lunch 120, dinner 40, 250'],
+    ['muda o almoço para ontem', 'Banana · From Lunch today to yesterday', 'breakfast 80, 500', 'lunch 120, dinner 40, 250'],
+    ['muda a banana para o lanche', 'Banana · From today to Snack', 'breakfast 80, snack 120, 500', 'dinner 40, 250'],
+    ['passa o pequeno-almoço de hoje para o jantar de ontem', 'Flocos de aveia · From Breakfast today to Dinner yesterday', 'lunch 120, 500', 'dinner 40, dinner 80, 250'],
+    ['muda a comida de ontem para hoje', 'Flocos de aveia · From yesterday to today', 'breakfast 80, lunch 120, dinner 40, 500', '250'],
+    ['muda a água para ontem', '500 ml of water · From today to yesterday', 'breakfast 80, lunch 120, 0', 'dinner 40, 750'],
+    ['muda o treino de hoje para ontem', 'Push · From today to yesterday', 'breakfast 80, lunch 120, 500', 'dinner 40, 250'],
+  ]) {
+    const app = setUp(), T = app.TutorData, before = ['2027-02-15', '2027-02-16'].map((d) => on(app, d));
+    const e = T.apply(T.move(app.TutorActions.follow(text, [], T.context())).entry), d = T.describe(e);
+    assert.deepEqual([`${d.title} · ${d.detail}`, on(app, '2027-02-16'), on(app, '2027-02-15')], [want, today, yesterday], text);
+    assert.equal(app.Store.get().modules.workout.sessions[0].date, /treino/.test(text) ? '2027-02-15' : '2027-02-16', text);
+    T.undo(plain(e));
+    assert.deepEqual(['2027-02-15', '2027-02-16'].map((d) => on(app, d)), before, text);
+    assert.equal(app.Store.get().modules.workout.sessions[0].date, '2027-02-16', text);
+  }
+  const app = setUp(), next = (t) => plain(app.TutorActions.follow(t, [], app.TutorData.context()));
+  assert.equal(app.TutorData.move(next('muda o lanche para ontem')).say, 'There is no snack logged today, so nothing was moved.');
+  assert.equal(next('muda tudo para ontem').say, 'What should I move: the food, the water or the workout?');
+  assert.equal(next('muda a comida para amanhã').hold, 'That day is still to come. Move it anyway?');
+  // About something else: the model reads these.
+  for (const t of ['mete 2 ovos para ontem', 'muda o jantar com a Ana para sexta', 'muda o jantar para sexta', 'muda o treino de futsal para sexta', 'muda o dentista para sexta', 'a comida de ontem foi boa', 'o que comi ontem?',
+    'lembra-me de mudar a comida do gato para ontem', 'comi massa ontem até às 15h', 'mudar o óleo do carro amanhã', 'comi 2 ovos ontem', 'apaga a comida de hoje', 'a comida para amanhã é massa', 'ate lunch today']) assert.equal(next(t), null, t);
+
+  // Something from the chat that was moved since can still be taken back.
+  const said = app.TutorData.apply(app.told('comi uma maçã', [food('snack', [['maçã', 1, 'piece']])]).entries[0]);
+  app.TutorData.apply(app.TutorData.move(next('muda a comida para ontem')).entry);
+  app.TutorData.undo(said);
+  assert.equal(on(app, '2027-02-15'), 'breakfast 80, lunch 120, dinner 40, 250');
 });
 
 test('Undo still does the right thing after he has changed the day himself', () => {

@@ -33,6 +33,10 @@ internal class Follow(json: JsonObject) {
     val undo: List<Pair<Int, Int>> = (json["undo"] as? JsonArray).orEmpty().map { place -> place.jsonArray.map { it.jsonPrimitive.int }.let { (message, entry) -> message to entry } }
     val add: List<Entry> = json.objects("add").map(::Entry)
     val show: JsonObject? = json.obj("show")
+
+    /** What is on the pages already and goes to another day, for [TutorData.move]; its "hold" is in [moveHold]. */
+    val move: JsonObject? = json.obj("move")
+    val moveHold: String? = json.text("hold")
     val say: String? = json.text("say")
     val changed: Boolean = json.flag("changed")
     val before: JsonObject? = json.obj("before")

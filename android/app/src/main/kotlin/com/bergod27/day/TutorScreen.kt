@@ -264,7 +264,7 @@ private fun Answer(message: Message, tutor: Tutor, onOpen: (String) -> Unit, mod
         Label(message.label)
         Rows(done) { entry ->
             val line = tutor.describe(entry)
-            val button = if (!entry.takenBack) "Undo" else if (entry.isDone) "Tick off" else "Add back"
+            val button = if (!entry.takenBack) "Undo" else if (entry.isDone) "Tick off" else if (entry.isMove) "Move again" else "Add back"
             EntryRow(line.title, if (entry.takenBack) "Taken back" else line.detail, crossed = entry.takenBack) {
                 PillButton(button, { tutor.toggle(entry) }, small = true, label = "$button ${line.title}")
             }
@@ -282,7 +282,8 @@ private fun Answer(message: Message, tutor: Tutor, onOpen: (String) -> Unit, mod
 /** Not saved yet: one row to confirm, one for each food it could be, or one with the number that is missing. */
 @Composable
 private fun Waiting(entry: Entry, line: Line, tutor: Tutor, onOpen: (String) -> Unit) {
-    @Composable fun Add(name: String, onClick: () -> Unit) = PillButton("Add", onClick, small = true, label = "Add $name")
+    val add = if (entry.isMove) "Move" else "Add"
+    @Composable fun Add(name: String, onClick: () -> Unit) = PillButton(add, onClick, small = true, label = "$add $name")
     val options = entry.options
     val unit = entry.need
     when {
