@@ -291,7 +291,7 @@
     var said = r.dates.map(function (d) { return resolve(d, env.today, past); });
     var g = given == null || given === '' ? null : findDates(flat(given)).list[0];
     var other = g && g.days !== 0; // the model saw a day here, even if it got it wrong
-    if (!said.length) return null;
+    if (!said.length) return past && env.before ? env.before.day : null; // "e um café", after yesterday's dinner
     if (said.length === 1) return alone || other ? said[0] : null;
     var model = g && resolve(g, env.today, past);
     return model && said.indexOf(model) !== -1 ? model : other ? said[0] : null;
@@ -367,6 +367,7 @@
   function slotOf(given, r, env, date, alone) {
     if (r.meals.length === 1) return r.meals[0];
     if (r.meals.length > 1) return r.meals.indexOf(given) !== -1 ? given : r.meals[0];
+    if (env.before && env.before.slot && env.before.day === date) return env.before.slot;
     if (date !== env.today) return /\b(last night|ontem a noite)\b/.test(r.low) ? 'dinner' : SLOT_NAMES[given] ? given : 'snack';
     // He did not say which meal: keep the model's guess unless the clock rules it out.
     var h = /\b(this morning|esta manha|hoje de manha)\b/.test(r.low) ? 9 * 60 : env.now;
@@ -616,6 +617,9 @@
     if (unread.length) out.say = 'I didn’t get “' + unread.join(', ') + '”, so that isn’t added. Try it on its own.';
   }
 
+  var TOO_SOON = 'That day is still to come. Add it anyway?';
+  function tooSoon(e, env) { return e.type !== 'task' && e.type !== 'event' && e.data.date > env.today; }
+
   /*
    * Checks the model's actions against the message. Returns
    *   entries: things to save, each { type, data } plus hold (why it needs a tap), options, need
@@ -631,7 +635,7 @@
     if (out.entries.length && !question && !r.deleting && !r.negative) addLeftOut(calls, r, env, out);
     out.entries.forEach(function (e) {
       if (e.hold) return;
-      if (e.type !== 'task' && e.type !== 'event' && e.data.date && e.data.date > env.today) e.hold = 'That day is still to come. Add it anyway?';
+      if (tooSoon(e, env)) e.hold = TOO_SOON;
       else if (r.negative && e.type !== 'task' && e.type !== 'event') e.hold = 'It sounds like you didn’t. Add it anyway?';
     });
     return out;
@@ -679,6 +683,165 @@
     }
     return out;
   }
+
+  /* ---------- messages that go on from the ones before ---------- */
+
+  /*
+   * The model reads every message on its own, so what one means after the last ones is worked out
+   * here. past: the latest answers, newest first, each { text: what he wrote, entries, looked: the
+   * look-up, age: minutes ago }. Returns null when the message stands on its own, or
+   *   undo:   entries to take back;  add: what takes their place, or once more ("o mesmo ao jantar")
+   *   show:   the same look-up for another day ("e amanhã?")
+   *   say:    a plain answer
+   *   before: { text, day, slot }, for the model and plan(): "e também um café"
+   */
+  var LONG = 12 * 60, SHORT = 30; // minutes in which he can correct, and simply go on
+  var GO_ON = /^(?:(?:ah|oh|ok|sim|yes|yeah),? )?(?:and|e|also|plus|mais|tambem|then|depois)\b|\b(?:tambem|also|too|as well)\b/;
+  var FIX = /^(?:no|nao|nope|actually|afinal|na verdade|sorry|desculpa|oops|ups|wait|espera|i mean|i meant|quer dizer|quis dizer|queria dizer|errei|enganei-me|my mistake|correction|correcao)\b[,.:!]? ?/;
+  var CHANGE = /^(?:it was|it's|it is|that was|they were|there were|make (?:it|that)|change (?:it|that|the)?|set it|move it|era|eram|foi|foram|muda|mudar|altera|alterar|corrige|corrigir|troca|trocar|passa|poe|sao)\b/;
+  // What a correction is made of, next to the new value itself.
+  var FILLER = new RegExp("\\b(?:no|nao|not|it|it's|that|this|was|were|is|there|they|make|change|set|move|to|the|for|at|on|of|in|a|o|as|os|um|uma|an?|era|eram|foi|foram|sao|e|muda|mudar|altera|alterar|corrige|corrigir|troca|trocar|passa|poe|para|por|pelas?|ao|na|no|do|da|de|das|dos|isso|isto|only|just|so|apenas|afinal|actually|instead|kgs?|quilos?|kilos?|lbs?|" +
+    "g|gr|grams?|gramas?|ml|cl|l|lt|litros?|lit(?:er|re)s?|km|kms|k|min|mins|minutes?|minutos?|h|horas?|hours?|reps?|repeticoes|sets?|series?|x|copos?|glass(?:es)?|with|com|half|meio|meia)\\b|[\\d.,!:;/×-]+", 'g');
+  var THAT = /^(?:please |por favor )?(?:delete|remove|erase|undo|cancel|forget|apaga|elimina|remove|cancela|tira|retira|anula|esquece|desfaz)(?:r)? ?(?:it|that|this|isso|isto|esse|essa|o ultimo|a ultima|the last (?:one|entry)|that last one)?(?: please| por favor)?[.!]?$/;
+  var ONCE_MORE = /^(?:and |e |mais )?(?:(?:the )?same(?: (?:thing|again))?|again|another(?: one)?|one more|o mesmo|a mesma coisa|igual|outra vez|de novo|mais (?:um|uma|outro|outra)|outr[oa])\b(?! (?:de|que|do|da|as|than|from) )/, ONE = /another|one more|mais|outr/;
+
+  function live(e) { return e.type !== 'done' && (e.state === 'saved' || e.hold && !e.missing); }
+  function isAbout(e, r, env) { // does the message name this entry?
+    var name = e.data.name || e.data.exercise || e.data.title;
+    if (e.type === 'water') return ABOUT.water.test(r.low);
+    if (e.type === 'weight') return ABOUT.weight.test(r.low);
+    if (overlap(r.low, name) > 0) return true;
+    return wordsOf(r.plain).some(function (w) {
+      if (e.type === 'food') { var f = env.findFood(w, 'piece')[0].food; return f && f.id === e.data.food; }
+      var x = e.data.exercise && env.findExercise(w);
+      return x && x.known && x.name === e.data.exercise;
+    });
+  }
+
+  /* The entry with what the message says instead, or null when it says nothing about this kind. */
+  function corrected(e, r, env) {
+    var d = Object.assign({}, e.data), low = r.low.replace(/\b(?:not|nao(?: foi| foram| era| eram)?|em vez de|instead of|rather than)\b.*$/, function (m, at) { return at ? ' ' : m; }).replace(FIX, '');
+    var own = read(low), log = e.type !== 'task' && e.type !== 'event', hit = false;
+    var date = own.dates.length ? resolve(own.dates[own.dates.length - 1], env.today, log) : null;
+    function put(k, v) { if (v != null && v !== d[k]) { d[k] = v; hit = true; } }
+    if (date) put(e.type === 'task' ? 'due' : 'date', date);
+    var n = own.numbers.length ? toNum((own.bare.match(/\d+(?:[.,]\d+)?/) || [''])[0]) : null;
+    if (e.type === 'food') {
+      if (own.meals.length === 1) put('slot', own.meals[0]);
+      var g = own.bare.match(/(\d+(?:[.,]\d+)?) ?(kg|gr?|grams?|gramas?|ml|cl|l|litros?)\b/), was = d.grams, one = d.unit === 'piece' && d.count ? d.grams / d.count : 0;
+      if (g) { put('grams', toNum(g[1]) * (/^(kg|l)/.test(g[2]) ? 1000 : g[2] === 'cl' ? 10 : 1)); d.count = d.grams; d.unit = /l/.test(g[2]) ? 'ml' : 'g'; }
+      else {
+        var many = n != null ? n : own.numbers[0];
+        if (one && many && wordsOf(own.bare.replace(FILLER, ' ')).every(function (w) { return WORDS[w] != null || isAbout(e, read(w), env); })) { put('count', many); d.grams = Math.round(one * many * 10) / 10; }
+      }
+      if (was) d.kcal = Math.round(d.kcal * d.grams / was);
+    } else if (e.type === 'water') put('ml', readWater(own.bare, env.glass) || (n && n <= 12 ? n * env.glass : n >= 50 ? n : null)); // "foram 3": glasses
+    else if (e.type === 'weight') { if (n != null) put('kg', Math.round(n * 10) / 10); }
+    else if (e.type === 'cardio') { put('km', readKm(own.bare)); put('min', readMinutes(own.low.replace(/\d+(?:[.,]\d+)? ?(?:kms?|k)\b/, ' '))); }
+    else if (e.type === 'sets') {
+      var by = own.bare.match(/(\d+) ?x ?(\d+)/), kg = own.bare.match(/(\d+(?:[.,]\d+)?) ?(?:kgs?|quilos?|kilos?|lbs?)\b/), reps = own.bare.match(/(\d+) ?(?:reps?|repeticoes)\b/), sets = own.bare.match(/(\d+) ?(?:sets?|series?)\b/);
+      if (by) { put('sets', +by[1]); put('reps', +by[2]); }
+      if (kg) put('weight', toNum(kg[1]));
+      if (reps) put('reps', +reps[1]);
+      if (sets) put('sets', +sets[1]);
+    } else if (e.type === 'event') {
+      var t = own.times[0];
+      if (t) {
+        var long = d.start && d.end ? mins(d.end) - mins(d.start) : 60;
+        put('start', t.start); put('end', t.end || clock(Math.min(mins(t.start) + long, 1439)));
+      }
+    }
+    return hit ? { type: e.type, data: d } : null;
+  }
+
+  function follow(text, past, env) {
+    var r = read(text), low = r.low.trim(), last = past[0];
+    if (!last || last.age > LONG || low.length > 80) return null;
+    var question = /\?$/.test(low), recent = last.age <= SHORT;
+    var near = past.filter(function (p) { return p.age <= LONG; }), all = [];
+    near.forEach(function (p) { all = all.concat((p.entries || []).filter(live)); });
+    var those = (last.entries || []).filter(live);
+
+    // "e amanhã?", "and the water?"
+    if (last.looked && recent && (question || GO_ON.test(low))) {
+      var about = Object.keys(ABOUT).filter(function (k) { return ABOUT[k].test(r.bare); });
+      var left = r.bare.replace(FILLER, ' ').replace(/\b(?:and|what about|how about|e|entao)\b/g, ' ').replace(/[?\s]+/g, '');
+      if (r.dates.length === 1 && !left) return { show: Object.assign({}, last.looked, { week: false, next: false, date: resolve(r.dates[0], env.today, ['food', 'water', 'weight', 'workouts'].indexOf(last.looked.what) !== -1) }) };
+      if (about.length === 1 && wordsOf(r.bare).length === 1) return { show: { what: about[0], date: r.dates.length ? resolve(r.dates[0], env.today, true) : last.looked.date, week: false, next: false } };
+    }
+    if (question) return null;
+
+    if (r.deleting) {
+      if (THAT.test(low)) return those.length ? { undo: those, add: [] } : null;
+      // "tira o café": the newest one with that name, and only when all the words are about it.
+      var thing = read(r.low.replace(/^\s*(?:please |por favor )?\S+/, ' ')), words = wordsOf(thing.plain);
+      var named = all.filter(function (e) { return e.state === 'saved' && words.length && words.every(function (w) { return isAbout(e, read(w), env); }); });
+      return named.length ? { undo: [named[0]], add: [] } : null;
+    }
+
+    var again = low.match(ONCE_MORE);
+    if (again && those.length && recent) {
+      var bare = r.bare.replace(again[0], ' ');
+      if (!read(bare).plain.replace(FILLER, ' ').trim()) {
+        var add = those.map(function (e) {
+          var d = Object.assign({}, e.data), log = e.type !== 'task' && e.type !== 'event';
+          if (r.dates.length) d[e.type === 'task' ? 'due' : 'date'] = resolve(r.dates[0], env.today, log);
+          if (e.type === 'food' && r.meals.length) d.slot = r.meals[0];
+          // "Mais um" after two eggs is one egg, and after two glasses one glass.
+          if (ONE.test(again[0]) && !/outra vez/.test(again[0])) {
+            if (e.type === 'food' && d.unit === 'piece' && d.count > 1) { d.grams = Math.round(d.grams / d.count * 10) / 10; d.kcal = Math.round(d.kcal / d.count); d.count = 1; }
+            if (e.type === 'water') d.ml = readWater(low, env.glass) || env.glass;
+          }
+          return { type: e.type, data: d };
+        });
+        return { undo: [], add: late(add, env) };
+      }
+    }
+
+    // "afinal eram 300 g", "não, foi ontem", "muda para as 16h"
+    var fix = FIX.test(low), body = low.replace(FIX, '');
+    if ((fix || CHANGE.test(low) || /^\s*é\s/i.test(r.text) || /^(?:so|only|just|apenas) \d/.test(low)) && all.length) {
+      var named2 = all.filter(function (e) { return isAbout(e, r, env); }), from = named2.length ? named2 : those;
+      // Words that belong to nothing he said before make it a new message: "afinal comi também uma maçã".
+      var rest = wordsOf(read(body).plain.replace(FILLER, ' ')).filter(function (w) { return !named2.some(function (e) { return isAbout(e, read(w), env); }) && WORDS[w] == null; });
+      if (!rest.length) {
+        var changed = from.map(function (e) { return { was: e, now: corrected(e, r, env) }; }).filter(function (c) { return c.now; });
+        // The same food in two messages: the newest is meant.
+        if (named2.length && changed.length > 1) changed = [changed[0]];
+        var only = r.dates.length || r.meals.length ? !/\d/.test(r.plain) : false; // "foi ontem" is about all of it
+        if (changed.length > 1 && !only) return { say: 'Which one do you mean? Name it too, such as “' + (from[0].data.name || from[0].data.exercise || from[0].data.title || 'water').split(',')[0].toLowerCase() + ' ' + body.replace(CHANGE, '').trim() + '”.', ask: true };
+        if (changed.length) return { undo: changed.map(function (c) { return c.was; }), add: late(changed.map(function (c) { return c.now; }), env), changed: true };
+      }
+      // "era peru, não frango"
+      if (fix || /^(?:it was|era|eram|foi)\b/.test(low)) {
+        var other = body.replace(CHANGE, '').split(/,|\b(?:not|nao|em vez de|instead of)\b/)[0].replace(FILLER, ' ').replace(/\s+/g, ' ').trim(), foods = (last.entries || []).filter(function (e) { return live(e) && e.type === 'food'; });
+        var old = foods.length > 1 ? foods.filter(function (e) { return isAbout(e, r, env); }) : foods, hit = other && env.findFood(other, 'piece')[0];
+        if (hit && hit.food && old.length === 1 && hit.food.id !== old[0].data.food && !/\b(comi|ate|had|bebi|drank|tambem|also|too)\b/.test(low)) {
+          var d = Object.assign({}, old[0].data);
+          if (d.unit === 'piece') d.grams = env.gramsFor(hit.food, d.count || 1, '', hit.grams);
+          d.food = hit.food.id; d.name = hit.food.name; d.kcal = Math.round((hit.food.kcal || 0) * d.grams / 100);
+          return { undo: [old[0]], add: [{ type: 'food', data: d }], changed: true };
+        }
+      }
+    }
+    return recent && GO_ON.test(low) ? { before: beforeOf(last) } : null;
+  }
+  // May a message the model could not place be about the one before?
+  function mayGoOn(text, last) { var r = read(text); return last.age <= SHORT && r.low.length <= 80 && !/\?/.test(r.low) && !ASKING.test(r.low) && !r.deleting && !r.negative; }
+  function late(list, env) { list.forEach(function (e) { if (tooSoon(e, env)) e.hold = TOO_SOON; }); return list; }
+  /* What a message takes over from the one before it. */
+  function beforeOf(last) {
+    var logs = (last.entries || []).filter(function (e) { return live(e) && e.type !== 'task' && e.type !== 'event'; }), meal = logs.filter(function (e) { return e.type === 'food'; }).pop();
+    return { text: last.text, day: logs.length ? logs[logs.length - 1].data.date : null, slot: meal ? meal.data.slot : null };
+  }
+  /* The model was shown the message before too, so what is only about that one goes. */
+  function planOn(calls, text, env, said, before) {
+    var p = plan(calls, text, Object.assign({}, env, { before: before }), said), known = p.entries.length;
+    p.entries = p.entries.filter(function (e) { return e.hold !== MEANT && !(e.type === 'water' && !ABOUT.water.test(read(text).low)) && !(e.missing && !overlap(e.data.name, text)); });
+    if (known && !p.entries.length && !p.say && !p.ask && !p.show) p.nothing = true;
+    return p;
+  }
+
   /* A task or an event the model turned down or passed over, read from his words alone. */
   var ASKED = /\b(task|to ?-?do|reminder|remind me|tarefa|lembrete|lembra-?me)\b/, NEEDED = /\b(need to|have to|tenho de|tenho que|preciso de)\b/;
   function withoutModel(r, env, out) {
@@ -719,7 +882,7 @@
     return { what: what, date: r.dates.length ? resolve(r.dates[0], env.today, past) : null, week: week, next: /\b(next week|proxima semana|semana que vem)\b/.test(r.low) };
   }
 
-  root.TutorActions = { TOOLS: TOOLS, SYSTEM: SYSTEM, plan: plan, read: read,
+  root.TutorActions = { TOOLS: TOOLS, SYSTEM: SYSTEM, plan: plan, planOn: planOn, follow: follow, beforeOf: beforeOf, mayGoOn: mayGoOn, read: read,
     findDates: findDates, findTimes: findTimes, resolve: resolve, flat: flat, addDays: addDays, weekday: weekday, clock: clock, mins: mins,
     DAYS: DAYS, MONTHS: MONTHS, SLOT_NAMES: SLOT_NAMES };
 })(typeof window !== 'undefined' ? window : globalThis);
