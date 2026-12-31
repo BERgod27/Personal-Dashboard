@@ -66,7 +66,7 @@ const STYLE = `
 /* week buttons and the phone's day picker: glass pills like the ones on Today */
 .uni-panel .u-nav{margin-left:auto;display:inline-flex;gap:2px;padding:4px;background:var(--card-bg);border:1px solid var(--glass-border,var(--border));
   border-radius:var(--radius-pill);backdrop-filter:var(--glass-filter,none)}
-.uni-panel .u-nav button{border:0;background:transparent;height:32px;min-width:32px;padding:0 var(--space-3);
+.uni-panel .u-nav button{border:0;background:transparent;height:max(32px,var(--tab-h));min-width:max(32px,var(--tab-h));padding:0 var(--space-3);
   display:inline-grid;place-items:center;font-size:var(--fs-13);font-weight:var(--fw-medium);color:var(--text-1);border-radius:var(--radius-pill);
   transition:background-color var(--dur-fast) var(--ease-out)}
 .uni-panel .u-nav button:first-child,.uni-panel .u-nav button:last-child{padding:0}
@@ -161,10 +161,12 @@ const STYLE = `
 .uni-panel .u-count{font-size:var(--fs-13);color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap;align-self:start}
 .uni-panel .is-soon .u-count{color:var(--warning)}
 .uni-panel .is-late .u-count{color:var(--danger)}
-.uni-panel .u-dl{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:var(--space-3);align-items:center;padding:var(--space-3) var(--space-4)}
+.uni-panel .u-dl{position:relative;display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:var(--space-3);align-items:center;padding:var(--space-3) var(--space-4)}
 .uni-panel .u-dl-course{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-12);font-weight:var(--fw-semibold);color:var(--text-2);min-width:0;overflow:hidden}
 .uni-panel .u-dl-body{display:grid;min-width:0}
 .uni-panel .u-dl-body a,.uni-panel .u-dl-body > span:first-child{font-size:var(--fs-14);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* the whole row opens the deadline */
+.uni-panel .u-dl-body a::after{content:"";position:absolute;inset:0}
 .uni-panel .u-dl-body small{font-size:var(--fs-12);color:var(--text-3)}
 .uni-panel .u-due{font-size:var(--fs-13);color:var(--text-2);white-space:nowrap;font-variant-numeric:tabular-nums}
 .uni-panel .is-soon .u-due{color:var(--warning)}
@@ -287,7 +289,7 @@ function profileCard(data, now, ctx) {
   const weekEnd = addDays(now, 7);
   const dueSoon = (data.deadlines || []).filter((d) => { const t = new Date(d.due); return t >= now && t <= weekEnd; }).length;
   const nextExam = (data.exams || []).map((x) => ({ ...x, _s: new Date(x.start) })).filter((x) => new Date(x.end) > now).sort((a, b) => a._s - b._s)[0];
-  const examDays = nextExam ? Math.max(0, Math.ceil((fromKey(dayKey(nextExam._s)) - fromKey(dayKey(now))) / 864e5)) : null;
+  const examDays = nextExam ? Math.max(0, Math.round((fromKey(dayKey(nextExam._s)) - fromKey(dayKey(now))) / 864e5)) : null;
 
   const sources = Object.keys(data.sources || {});
   const synced = data.generated_at ? new Date(data.generated_at) : null;
@@ -395,7 +397,7 @@ function timetable(now, ctx, state) {
 
 function examCard(x, now, ctx) {
   const s = new Date(x.start), e = new Date(x.end);
-  const days = Math.ceil((fromKey(dayKey(s)) - fromKey(dayKey(now))) / 864e5);
+  const days = Math.round((fromKey(dayKey(s)) - fromKey(dayKey(now))) / 864e5);
   const count = now >= s ? "now" : days <= 0 ? relDue(s, now) : days === 1 ? "tomorrow" : `in ${days} days`;
   const meta = [x.all_day ? "Time not set yet" : `${fmtTime(s)}–${fmtTime(e)}`, (x.rooms || []).length ? `Rooms ${x.rooms.join(", ")}` : ""].filter(Boolean).join(" · ");
   const season = SEASONS[x.season] || x.season_name;

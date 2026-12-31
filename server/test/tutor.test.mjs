@@ -1,206 +1,248 @@
-// Tutor: the context built from the user's data, message checks, and the /api/tutor route end to
-// end against a fake Claude API (ANTHROPIC_BASE_URL), with and without an API key.
-import { test, before, after } from 'node:test';
+// Ask tutor, without the model. The website's own files run here in Node; the answers given to them
+// are what Gemma 4 E2B really returned for these messages, mistakes included, so this checks what the
+// app makes of them, that it saves them in the right place and that Undo takes all of it back.
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
-import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { buildContext, checkMessages, tutorConfig, DEFAULT_MODEL } from '../tutor.mjs';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 
-const NOW = Date.parse('2026-10-05T10:00:00+01:00'); // a Monday
+const FILES = ['js/store.js', 'js/core.js', 'modules/meals/meals.js', 'modules/workouts/exercises.js', 'modules/workouts/workouts.js',
+  'modules/meals/food-names.js', 'modules/workouts/exercise-names.js', 'js/tutor-actions.js', 'js/tutor-data.js']
+  .map((f) => new vm.Script(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), { filename: f }));
+const plain = (v) => JSON.parse(JSON.stringify(v));
 
-const dash = {
-  events: [
-    { id: 'a', title: 'Gym', date: '2026-09-28', start: '18:00', end: '19:00', category: 'workout', weekly: true },
-    { id: 'b', title: 'Dentist', date: '2026-10-07', start: '15:00', category: 'personal' },
-    { id: 'c', title: 'Example thing', date: '2026-10-06', start: '09:00', sample: true },
-  ],
-  tasks: [{ id: 't', title: 'Finish LBAW report', due: '2026-10-09', done: false, category: 'uni' }],
-  notes: { '2026-10-04': 'Felt tired' },
-  modules: { workout: { unit: 'kg', sessions: [{ date: '2026-10-03', title: 'Push', exercises: [{ name: 'Bench press', sets: [{ reps: 8, weight: 60 }, { reps: 8, weight: 60 }] }] }] } },
-};
-const meals = {
-  goals: { kcal: 2200, protein: 140, carbs: 250, fat: 70 },
-  customFoods: [], meals: [],
-  log: { '2026-10-04': { lunch: [{ name: 'Frango grelhado', grams: 200, kcal: 330, protein: 62, carbs: 0, fat: 7 }] } },
-  plan: {},
-};
-const uni = {
-  generated_at: '2026-10-05T08:00+01:00',
-  profile: { name: 'Bernardo Teste', programmes: [{ name: 'L.EIC', year: '3', faculty: 'feup' }] },
-  courses: [{ acronym: 'ES', name: 'Engenharia de Software', ects: 6 }],
-  classes: [{ course: 'ES', type: 'TP', room: 'B208', start: '2026-10-06T08:30+01:00', end: '2026-10-06T10:30+01:00' }],
-  deadlines: [{ course: 'ES', title: 'Relatório intercalar is due', due: '2026-10-10T23:59+01:00' }],
-  exams: [{ course: 'ES', course_name: 'Engenharia de Software', start: '2027-01-11T09:00+00:00', end: '2027-01-11T12:00+00:00', rooms: ['B104'] }],
-};
-
-test('the context holds the user\'s uni, planner, workout and meal data, minus examples', () => {
-  const ctx = buildContext({
-    docs: { 'personal-dashboard.v1': JSON.stringify(dash), 'pd.meals.v1': JSON.stringify(meals) },
-    uni, news: { items: [{ title: 'Big headline', source: 'RTP', category: 'portugal' }] }, nowMs: NOW,
-  });
-  assert.match(ctx, /Today is Monday, 5 October 2026 \(2026-10-05\)/);
-  assert.match(ctx, /Tue 6 Oct, 08:30-10:30 ES \(TP\) room B208/);
-  assert.match(ctx, /Relatório intercalar/);
-  assert.match(ctx, /Exams:\n- Mon 11 Jan, 09:00-12:00 ES \(Engenharia de Software\)/);
-  assert.match(ctx, /Mondays 18:00-19:00 Gym/);
-  assert.match(ctx, /2026-10-07 15:00 Dentist/);
-  assert.match(ctx, /Finish LBAW report \(due 2026-10-09\)/);
-  assert.match(ctx, /2026-10-04: Felt tired/);
-  assert.match(ctx, /2026-10-03 Push: Bench press 8×60, 8×60/);
-  assert.match(ctx, /2026-10-04: 330 kcal, P 62 g.*Frango grelhado 200g/);
-  assert.match(ctx, /Big headline \(RTP/);
-  assert.doesNotMatch(ctx, /Example thing/, 'sample entries are left out');
-});
-
-test('the news part lists the top stories first, with how many outlets cover each', () => {
-  const news = {
-    items: [
-      { id: 'a', title: 'Small story', source: 'DN', topic: 'portugal' },
-      { id: 'b', title: 'Big story', source: 'BBC News', topic: 'world' },
-      { id: 'c', title: 'Big story, again', source: 'Reuters', topic: 'world' },
-    ],
-    stories: [{ id: 'sb', lead: 'b', related: ['c'], sources: 2 }, { id: 'sa', lead: 'a', related: [], sources: 1 }],
-  };
-  const ctx = buildContext({ news, nowMs: NOW });
-  assert.match(ctx, /- \[world\] Big story \(BBC News, covered by 2 outlets\)\n- \[portugal\] Small story \(DN\)/);
-  assert.doesNotMatch(ctx, /Big story, again/);
-});
-
-test('an empty account still gives a usable context', () => {
-  const ctx = buildContext({ nowMs: NOW });
-  assert.match(ctx, /Uni[^\n]*\nNot synced yet/);
-  assert.match(ctx, /No sessions logged yet/);
-});
-
-test('chat history must alternate and end with a question', () => {
-  assert.deepEqual(checkMessages([{ role: 'user', content: ' hi ' }]), [{ role: 'user', content: 'hi' }]);
-  assert.throws(() => checkMessages([]), /Ask a question/);
-  assert.throws(() => checkMessages([{ role: 'assistant', content: 'x' }]), /malformed/);
-  assert.throws(() => checkMessages([{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }]), /last message/);
-  assert.throws(() => checkMessages([{ role: 'user', content: 'x'.repeat(9000) }]), /under 8000/);
-  assert.throws(() => checkMessages([{ role: 'system', content: 'x' }]), /malformed/);
-});
-
-test('model and effort come from the environment, with safe defaults', () => {
-  assert.deepEqual(tutorConfig({}), { configured: false, model: DEFAULT_MODEL, effort: 'medium' });
-  assert.deepEqual(tutorConfig({ ANTHROPIC_API_KEY: 'k', TUTOR_MODEL: 'claude-sonnet-5-5', TUTOR_EFFORT: 'low' }), { configured: true, model: 'claude-sonnet-5-5', effort: 'low' });
-  assert.equal(tutorConfig({ TUTOR_EFFORT: 'bogus' }).effort, 'medium');
-});
-
-// ---------------------------------------------------------------- end to end
-
-const seen = [];
-let reply = 'ok';
-let failWith = 0;
-const fakeApi = http.createServer((req, res) => {
-  let body = '';
-  req.on('data', (c) => { body += c; });
-  req.on('end', () => {
-    seen.push({ url: req.url, headers: req.headers, body: JSON.parse(body || '{}') });
-    if (failWith) {
-      res.writeHead(failWith, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }));
-    }
-    res.writeHead(200, { 'content-type': 'text/event-stream' });
-    const ev = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
-    ev('message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } });
-    ev('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
-    for (const piece of reply.match(/.{1,4}/gs)) ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: piece } });
-    ev('content_block_stop', { index: 0 });
-    ev('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 5 } });
-    ev('message_stop', {});
-    res.end();
-  });
-});
-
-const dir = mkdtempSync(join(tmpdir(), 'pd-tutor-'));
-const procs = [];
-async function startServer(port, extra) {
-  const env = { ...process.env, PORT: String(port), APP_SECRET: 'y'.repeat(48), SIGNUP_CODE: 'code', SQLITE_PATH: join(dir, `db-${port}.sqlite`), ...extra };
-  delete env.DATABASE_URL;
-  if (!extra.ANTHROPIC_API_KEY) delete env.ANTHROPIC_API_KEY;
-  const proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', new URL('../server.mjs', import.meta.url).pathname], { env, stdio: ['ignore', 'pipe', 'inherit'] });
-  procs.push(proc);
-  await new Promise((resolve, reject) => {
-    proc.stdout.on('data', (d) => { if (String(d).includes('http://localhost')) resolve(); });
-    proc.on('exit', (c) => reject(new Error('server exited ' + c)));
-  });
-  const base = `http://127.0.0.1:${port}`;
-  const r = await fetch(base + '/api/signup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'bernardo', password: 'long-password-1', code: 'code' }) });
-  const cookie = r.headers.get('set-cookie').split(';')[0];
-  const call = (method, path, body) => fetch(base + path, { method, headers: { cookie, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
-  return { base, call };
+/** The app at a time (local), with these tasks open. */
+function open(at, tasks = []) {
+  const saved = new Map();
+  const app = { console, URL, CustomEvent: class {}, addEventListener() {}, dispatchEvent() {}, document: { currentScript: null }, clock: new Date(at).getTime(),
+    localStorage: { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, String(v)), removeItem: (k) => saved.delete(k) } };
+  app.window = vm.createContext(app);
+  vm.runInContext('{ const Real = Date; globalThis.Date = class extends Real { constructor(...a) { if (a.length) super(...a); else super(clock); } static now() { return clock; } }; }', app);
+  FILES.forEach((s) => s.runInContext(app));
+  app.Store.load();
+  app.Store.update((d) => tasks.forEach((title, i) => d.tasks.push({ id: 't' + i, title, due: null, done: false, doneAt: null, category: 'personal', notes: '' })));
+  app.saved = () => plain([...saved]);
+  app.told = (text, calls, said = '') => app.TutorActions.plan(calls.map(([name, args]) => ({ name, arguments: args || {} })), text, app.TutorData.context(), said);
+  return app;
 }
+/** A plan as the chat would show it: "title · detail", with why it waits for a tap in front. */
+function shown(app, p) {
+  const rows = p.entries.map((e) => {
+    const d = app.TutorData.describe(e);
+    return (e.hold ? `[${e.hold}] ` : '') + `${d.title} · ${d.detail}`;
+  });
+  return plain(rows).concat(p.show ? [`look up ${p.show.what} ${p.show.date || ''}`.trim()] : [], p.ask || [], p.say || [], p.nothing ? ['nothing'] : []);
+}
+const food = (meal, items, day) => ['log_food', { meal, items: items.map(([f, quantity, unit]) => ({ food: f, quantity, unit })), ...(day && { day }) }];
+const event = (title, day, start, more) => ['add_event', { title, day, start, ...more }];
 
-let withKey;
-let noKey;
-before(async () => {
-  await new Promise((r) => fakeApi.listen(0, '127.0.0.1', r));
-  const port = 19000 + Math.floor(Math.random() * 800);
-  withKey = await startServer(port, { ANTHROPIC_API_KEY: 'sk-test-key', ANTHROPIC_BASE_URL: `http://127.0.0.1:${fakeApi.address().port}`, TUTOR_PER_HOUR: '4' });
-  noKey = await startServer(port + 1, {});
-});
-after(() => { procs.forEach((p) => p.kill()); fakeApi.close(); rmSync(dir, { recursive: true, force: true }); });
+const TASKS = ['Entregar relatório de LBAW', 'Buy running shoes', 'Pagar propinas', 'Calculus worksheet'];
+const TUESDAY = '2027-02-16T14:05';
 
-const lines = (text) => text.trim().split('\n').map((l) => JSON.parse(l));
-
-test('without an API key the tutor says how to set it up', async () => {
-  assert.deepEqual(await (await noKey.call('GET', '/api/tutor')).json(), { configured: false, model: DEFAULT_MODEL });
-  const r = await noKey.call('POST', '/api/tutor', { messages: [{ role: 'user', content: 'hi' }] });
-  assert.equal(r.status, 503);
-  const j = await r.json();
-  assert.equal(j.setup, true);
-  assert.match(j.error, /ANTHROPIC_API_KEY/);
-});
-
-test('signed-out and cross-site requests are refused', async () => {
-  const anon = await fetch(withKey.base + '/api/tutor', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"messages":[{"role":"user","content":"hi"}]}' });
-  assert.equal(anon.status, 401);
-  const cross = await fetch(withKey.base + '/api/tutor', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body: '{}' });
-  assert.equal(cross.status, 403);
-});
-
-test('a question streams the answer, with the user\'s data sent to Claude', async () => {
-  await withKey.call('PUT', '/api/state/personal-dashboard.v1', { value: JSON.stringify(dash), baseVersion: 0 });
-  reply = 'Your next class is **ES** on Tuesday.';
-  const r = await withKey.call('POST', '/api/tutor', { messages: [{ role: 'user', content: 'What is next?' }], view: 'uni' });
-  assert.equal(r.status, 200);
-  assert.match(r.headers.get('content-type'), /ndjson/);
-  const out = lines(await r.text());
-  assert.equal(out.filter((o) => o.t).map((o) => o.t).join(''), reply);
-  assert.deepEqual(out.at(-1), { done: true, stop: 'end_turn' });
-
-  const sent = seen.at(-1);
-  assert.equal(sent.url, '/v1/messages?beta=true');
-  assert.equal(sent.headers['x-api-key'], 'sk-test-key');
-  assert.match(sent.headers['anthropic-beta'], /server-side-fallback-2026-07-01/);
-  assert.equal(sent.body.model, DEFAULT_MODEL);
-  assert.equal(sent.body.stream, true);
-  assert.equal(sent.body.fallbacks, 'default');
-  assert.deepEqual(sent.body.output_config, { effort: 'medium' });
-  assert.match(sent.body.system[1].text, /Finish LBAW report/);
-  assert.deepEqual(sent.body.system[1].cache_control, { type: 'ephemeral' });
-  const last = sent.body.messages.at(-1);
-  assert.equal(last.role, 'user');
-  assert.match(last.content[0].text, /Local time: .*He has the uni tab open/);
-  assert.equal(last.content[1].text, 'What is next?');
+test('what he wrote wins over the model’s mistakes', () => {
+  const app = open(TUESDAY, TASKS);
+  for (const [text, calls, want] of [
+    // days, times, distances and amounts it left out or got wrong
+    ['ran 5k in 27 min', [['log_cardio', { activity: 'run', minutes: 27 }]], ['Running · 5 km in 27 min']],
+    ['corri 8 km em 45 minutos ontem', [['log_cardio', { activity: 'correr', day: 'yesterday', minutes: 45 }]], ['Running · 8 km in 45 min · yesterday']],
+    ['had 2 bottles of water', [['log_water', { ml: 500 }]], ['Water · 1000 ml']],
+    ['gym every monday 18h to 19h30', [event('gym', 'monday', '18:00')], ['Gym · Every Monday from Mon 22 Feb · 18:00 to 19:30']],
+    ['exam on the 24th at 9am', [event('exam', '2024-05-24', '09:00')], ['Exam · Wed 24 Feb · 09:00 to 10:00']],
+    ['treino de futsal todas as quartas às 19h30', [event('treino de futsal', 'every_week', '19:30', { weekly: true })], ['Treino de futsal · Every Wednesday from tomorrow · 19:30 to 20:30']],
+    ['lembra-me de pagar a renda no dia 1', [['add_task', { title: 'pagar a renda', due: '1' }]], ['Pagar a renda · Task · due Mon 1 Mar']],
+    ['need to hand in the databases project by march 2nd', [['add_task', { title: 'hand in the databases project', due: '2025-03-02' }]], ['Hand in the databases project · Task · due Tue 2 Mar']],
+    ['vou correr mais logo', [['add_task', { title: 'correr mais logo' }]], ['Correr · Task · due today']],
+    // a spoon or a slice belongs to its own food, and a slice is not a whole portion
+    ['a spoon of honey in my yogurt', [food('snack', [['honey', 1, 'piece'], ['yogurt', 1, 'piece']])], ['Mel · 20 g · 61 kcal · Snack', 'Iogurte natural · 125 g · 76 kcal · Snack']],
+    ['2 slices of turkey on toast for lunch', [food('lunch', [['turkey', 2, 'piece'], ['toast', 1, 'piece']])], ['Peito de peru, cozinhado · 50 g · 68 kcal · Lunch', 'Pão de forma · 56 g · 151 kcal · Lunch']],
+    ['lanche: um iogurte grego e 30 g de nozes', [food('lunch', [['iogurte grego', 1, 'piece'], ['nozes', 30, 'g']])], ['Iogurte grego natural 0% · 150 g · 89 kcal · Snack', 'Nozes · 30 g · 196 kcal · Snack']],
+    // the 150 g are the pasta's
+    ['almocei 200g de frango com 150g de massa e brócolos', [food('lunch', [['frango', 200, 'g'], ['massa', 150, 'g'], ['brócolos', 150, 'g']])],
+      ['Peito de frango, grelhado · 200 g · 330 kcal · Lunch', 'Massa, cozida · 150 g · 237 kcal · Lunch', 'Brócolos · 100 g · 34 kcal · Lunch']],
+    // one event for each weekday, and not one for the start and one for the end
+    ['aulas de condução às segundas e quartas às 18h', [event('aulas de condução', 'monday', '18:00')], ['Aulas de condução · Every Wednesday from tomorrow · 18:00 to 19:00', 'Aulas de condução · Every Monday from Mon 22 Feb · 18:00 to 19:00']],
+    ['math class every tuesday and thursday from 9 to 11', ['tuesday', 'thursday'].flatMap((d) => [event('math class', d, '09:00'), event('math class', d, '11:00')]),
+      ['Math class · Every Tuesday from Tue 23 Feb · 09:00 to 11:00', 'Math class · Every Thursday from Thu 18 Feb · 09:00 to 11:00']],
+    // the wrong action
+    ['fiz 20 minutos de passadeira', [['log_sets', { exercise: 'passadeira', reps: 20, sets: 1 }]], ['Running · 20 min']],
+    ['walked 3.5km with the dog', [['log_cardio', { activity: 'walk with the dog', km: 3.5 }]], ['Walking · 3.5 km']],
+    ['bought the running shoes', [['not_possible']], ['Buy running shoes · Ticked off']],
+    ['entreguei o relatório de LBAW', [['complete_task', { title: 'entreguei o relatório de LBAW' }]], ['Entregar relatório de LBAW · Ticked off']],
+    ['add a task: book flights', [['add_task', { title: 'book flights' }]], ['Book flights · Task · no date']],
+    ['marca reunião de grupo na segunda às 14h30', [event('marca reunião de grupo', 'Monday', '14:30')], ['Reunião de grupo · Mon 22 Feb · 14:30 to 15:30']],
+    ['tenho de ligar à avó amanhã', [['add_task', { title: 'comprar leite', due: 'tomorrow' }]], ['Ligar à avó · Task · due tomorrow']],
+  ]) assert.deepEqual(shown(app, app.told(text, calls)), want, text);
 });
 
-test('API failures become a plain message and never leak the key', async () => {
-  failWith = 401;
-  const r = await withKey.call('POST', '/api/tutor', { messages: [{ role: 'user', content: 'hi' }] });
-  failWith = 0;
-  const text = await r.text();
-  assert.match(lines(text).at(-1).error, /API key on the server was refused/);
-  assert.doesNotMatch(text, /sk-test-key/);
+test('what is not sure waits for a tap, or is asked', () => {
+  const app = open(TUESDAY, TASKS);
+  for (const [text, calls, want] of [
+    ['bench press 3x8', [['log_sets', { exercise: 'bench press', sets: 3, reps: 8 }]], ['[What weight?] Bench press · 3 × 8']],
+    ['bench press 3x8', [['log_sets', { exercise: 'bench press', sets: 3, reps: 8, weight_kg: 60 }]], ['[Check these numbers before I add them.] Bench press · 3 × 8 at 60 kg']],
+    ['comi moamba', [food('lunch', [['moamba', 1, 'piece']])], ['[“Moamba” is not in your food list.] Moamba · Lunch']],
+    ['2 eggs for breakfast tomorrow', [food('breakfast', [['eggs', 2, 'piece']], 'tomorrow')], ['[That day is still to come. Add it anyway?] Ovo (1 grande ≈ 50 g) · 100 g · 143 kcal · Breakfast · tomorrow']],
+    ['pay the propinas', [['add_task', { title: 'pagar propinas' }]], ['[This is already on your list.] Pagar propinas · Task · no date']],
+    ['já fiz a ficha de cálculo', [['look_up', { what: 'food' }]], ['[Did you finish this?] Calculus worksheet · Ticked off']],
+    ['buy milk', [], ['[Add this as a task?] Buy milk · Task · no date']],
+    ['bench press 3x8 at 60 kg', [food('dinner', [['eggs', 1, 'piece']])], ['[Is this what you meant?] Ovo (1 grande ≈ 50 g) · 50 g · 72 kcal · Lunch']],
+    ['drank 500 ml', [['log_water', { ml: 500 }]], ['[Was this water?] Water · 500 ml']],
+    ['log my lunch', [['ask_detail']], ['What did you eat, and how much?']],
+    ['regista o meu treino', [['look_up', { what: 'workouts' }]], ['Which exercise did you do, and how many sets and reps?']],
+  ]) assert.deepEqual(shown(app, app.told(text, calls)), want, text);
 });
 
-test('questions are rate limited per user', async () => {
-  let last;
-  for (let i = 0; i < 4; i++) last = await withKey.call('POST', '/api/tutor', { messages: [{ role: 'user', content: 'again' }] });
-  assert.equal(last.status, 429);
-  assert.equal((await withKey.call('POST', '/api/tutor', { messages: [{ role: 'assistant', content: 'x' }] })).status, 400);
+test('what the model forgot in a longer message is added, asked about or named', () => {
+  const app = open(TUESDAY, TASKS);
+  const sets = (exercise, n, reps, weight_kg) => ['log_sets', { exercise, sets: n, reps, weight_kg }];
+  for (const [text, calls, want] of [
+    ['leg day: 4x10 leg press 200kg, 3x12 leg curls 40kg', [sets('leg press', 4, 10, 200)], ['Leg press · 4 × 10 at 200 kg', 'Lying leg curl · 3 × 12 at 40 kg']],
+    ['hoje ao pequeno-almoço comi duas torradas com manteiga e um galão', [food('breakfast', [['torradas com manteiga', 2, 'piece']])],
+      ['Pão de forma · 56 g · 151 kcal · Breakfast', 'Manteiga · 10 g · 72 kcal · Breakfast', 'Galão · 240 g · 72 kcal · Breakfast']],
+    ['done with the calculus worksheet, and add a task to email the professor on monday', [['complete_task', { title: 'calculus worksheet' }]], ['Calculus worksheet · Ticked off', 'Email the professor · Task · due Mon 22 Feb']],
+    // the day and the meal of the rest count for the forgotten one too
+    ['ontem ao jantar comi arroz com 150 g de salmão', [food('dinner', [['arroz', 1, 'piece']], 'yesterday')], ['Arroz branco, cozido · 150 g · 195 kcal · Dinner · yesterday', 'Salmão, cozinhado · 150 g · 309 kcal · Dinner · yesterday']],
+    ['squat 5x5 at 110, row 5x5 at 70', [sets('squat', 5, 5, 110)], ['Squat · 5 × 5 at 110 kg', 'Barbell row · 5 × 5 at 70 kg']],
+    ['comi uma maçã e bebi 2 copos de água', [food('snack', [['maçã', 1, 'piece']])], ['Maçã · 180 g · 94 kcal · Snack', 'Water · 500 ml']],
+    ['remind me to call mom and buy bread', [['add_task', { title: 'call mom' }]], ['Call mom · Task · no date', '[Add this as a task?] Buy bread · Task · no date']],
+    ['flat white with oat milk', [food('snack', [['flat white', 1, 'piece']])], ['Meia de leite · 200 g · 50 kcal · Snack', '[Did you have this too?] Bebida de aveia · 250 g · 113 kcal · Snack']],
+    ['dentist on friday at 15:00 and gym at 18:00', [event('dentist', 'friday', '15:00')], ['Dentist · Fri 19 Feb · 15:00 to 16:00', 'I didn’t get “gym at 18:00”, so that isn’t added. Try it on its own.']],
+    ['flight to Madrid on 20 march at 7:15', [['not_possible']], ['[Add this to your schedule?] Flight to Madrid · Sat 20 Mar · 07:15 to 08:15']],
+    ['reunião com o orientador segunda às 14h30 e dentista quarta às 9h', [event('reunião com o orientador', 'segunda', '14:30')],
+      ['Reunião com o orientador · Mon 22 Feb · 14:30 to 15:30', '[Add this to your schedule?] Dentista · Tomorrow · 09:00 to 10:00']],
+    ['handed in the calculus worksheet and bought the running shoes', [['add_task', { title: 'buy running shoes' }]], ['Calculus worksheet · Ticked off', 'Buy running shoes · Ticked off']],
+    ['2 eggs and a banana for breakfast tomorrow', [food('breakfast', [['eggs', 2, 'piece']], 'tomorrow')],
+      ['Ovo (1 grande ≈ 50 g) · 100 g · 143 kcal', 'Banana · 120 g · 107 kcal'].map((x) => `[That day is still to come. Add it anyway?] ${x} · Breakfast · tomorrow`)],
+    // nothing was forgotten here
+    ['treino de costas: puxada 4x12 60kg, bíceps 3x12 12kg', [sets('puxada de costas', 4, 12, 60), sets('bíceps', 3, 12, 12)], ['Puxada de costas · 4 × 12 at 60 kg', 'Dumbbell curl · 3 × 12 at 12 kg']],
+    ['ran 5k in 25 min and felt great', [['log_cardio', { activity: 'running', km: 5, minutes: 25 }]], ['Running · 5 km in 25 min']],
+    ['almocei com a Ana e o João, 2 pratos de massa', [food('lunch', [['massa', 2, 'piece']])], ['Massa, cozida · 360 g · 569 kcal · Lunch']],
+  ]) assert.deepEqual(shown(app, app.told(text, calls)), want, text);
+});
+
+test('nothing is deleted, made up or saved for a question', () => {
+  const app = open(TUESDAY, TASKS), refused = 'I can’t delete or change what is already there, so nothing changed. Undo works for everything I added.';
+  for (const [text, calls, want] of [
+    ['apaga a tarefa das propinas', [['complete_task', { title: 'propinas' }]], refused],
+    ['apaga o último treino', [['look_up', { what: 'workouts' }]], refused],
+    ['cancel my dentist appointment', [['not_possible']], refused],
+    ['i didn\'t go to the gym today', [['log_sets', { exercise: 'gym', sets: 0, reps: 0, weight_kg: 0 }]], 'Then there is nothing to add.'],
+    ['não bebi água hoje', [['log_water', { ml: 0 }]], 'Then there is nothing to add.'],
+    ['how many calories are in a banana?', [], 'nothing'],
+    ['write me a poem about winter', [], 'nothing'],
+    ['quantas proteínas comi hoje?', [], 'look up food 2027-02-16'],
+    ['que entregas tenho esta semana?', [['look_up', { what: 'schedule' }]], 'look up deadlines'],
+    ['what did i do at the gym on monday?', [['look_up', { what: 'workouts', day: 'monday' }]], 'look up workouts 2027-02-15'],
+  ]) assert.deepEqual(shown(app, app.told(text, calls)), [want], text);
+});
+
+test('days and times, in English and Portuguese', () => {
+  const { TutorActions: A } = open(TUESDAY);
+  const at = (text, past) => { const r = A.read(text); return [...r.dates.map((d) => A.resolve(d, '2026-12-30', past)), ...r.times.map((t) => t.start + (t.end ? '-' + t.end : ''))].join(' '); }; // 30 December is a Wednesday
+  for (const [text, ahead, logged = ahead] of [
+    ['na sexta', '2027-01-01', '2026-12-25'], ['next friday', '2027-01-01'], ['sexta passada', '2026-12-25'], ['quarta', '2026-12-30'],
+    ['dia 2', '2027-01-02', '2026-12-02'], ['on the 28th', '2027-01-28', '2026-12-28'], ['3 de janeiro', '2027-01-03', '2026-01-03'], ['15/03/2027', '2027-03-15'],
+    ['depois de amanhã', '2027-01-01'], ['há 2 dias', '2026-12-28'], ['in 3 days', '2027-01-02'], ['last night', '2026-12-29'],
+    ['das 18h às 19h30', '18:00-19:30'], ['from 2 to 4', '14:00-16:00'], ['9 to 11', ''], ['from 9 to 11', '09:00-11:00'], ['6-7pm', '18:00-19:00'], ['às 8 da noite', '20:00'], ['at 3', '15:00'], ['ao meio-dia', '12:00'],
+    // no day or time, whatever it looks like
+    ['a segunda série', ''], ['ate 1/2 pizza', ''], ['3 sets of 12', ''], ['ran 2h', ''], ['may i eat an apple', ''], ['sat down for 7.30 km', ''], ['pages 10-20', ''],
+  ]) assert.deepEqual([at(text, false), at(text, true)], [ahead, logged], text);
+});
+
+test('every name for a food or an exercise leads to that one', () => {
+  const app = open(TUESDAY), wrong = [], { find, names: foods } = app.MealFoodNames;
+  let list;
+  app.MealFoodNames.findAll = (text, all) => { list = all; };
+  app.PDModules.meals.findFoods('');
+  for (const [id, [, names]] of Object.entries(foods)) for (const n of names.split('|')) {
+    const hit = find(n.split('*')[0], list);
+    if (hit.food?.id !== id) wrong.push(`${n}: ${hit.food?.id}, not ${id}`);
+  }
+  for (const [name, names] of Object.entries(app.WorkoutExerciseNames.names)) for (const n of [name, ...names.split('|')]) {
+    const hit = app.WorkoutExerciseNames.find(n, [], app.WorkoutExercises.list);
+    if (hit.name !== name) wrong.push(`${n}: ${hit.name}, not ${name}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test('everything it saves shows up in the app, and Undo puts back what was there', () => {
+  const app = open(TUESDAY, TASKS), m = app.PDModules.meals;
+  // A day with something on it already.
+  m.addWater(500, '2027-02-16'); m.setWeight(78, '2027-02-16'); m.logFood('2027-02-16', 'lunch', 'banana', 120);
+  const session = { id: 's1', date: '2027-02-16', title: 'Push', notes: '', exercises: [{ name: 'Bench press', sets: [{ reps: 8, weight: 60 }] }], createdAt: 1 };
+  app.Store.update((d) => { d.modules.workout = { version: 1, unit: 'kg', sessions: [session] }; });
+  const before = app.saved();
+
+  const said = [
+    ['mais um copo de água', [['log_water', { ml: 250 }]]],
+    ['hoje pesei 77,6', [['log_weight', { kg: 77.6 }]]],
+    ['2 bananas ao almoço', [food('lunch', [['bananas', 2, 'piece']])]],
+    ['supino 1x8 com 60 e agachamento 5x5 a 90', [['log_sets', { exercise: 'supino', sets: 1, reps: 8, weight_kg: 60 }], ['log_sets', { exercise: 'agachamento', sets: 5, reps: 5, weight_kg: 90 }]]],
+    ['ran 5 km yesterday', [['log_cardio', { activity: 'run', km: 5, day: 'yesterday' }]]],
+    ['tenho de comprar leite', [['add_task', { title: 'comprar leite' }]]],
+    ['paid', [['complete_task', { title: 'Pagar propinas' }]]],
+    ['aula de condução todas as quintas às 15h', [event('aula de condução', 'quinta', '15:00', { weekly: true })]],
+  ].flatMap(([text, calls]) => {
+    const p = app.told(text, calls);
+    assert.ok(p.entries.length && p.entries.every((e) => !e.hold), text);
+    return p.entries.map((e) => app.TutorData.apply(e));
+  });
+  const now = m.summary('2027-02-16'), doc = app.Store.get();
+  assert.deepEqual([now.water, now.body.weight, now.kcal], [750, 77.6, 320]);
+  assert.deepEqual(plain(doc.modules.workout.sessions.map((s) => [s.date, s.exercises.map((x) => [x.name, x.sets.length])])), [['2027-02-16', [['Bench press', 2], ['Squat', 5]]], ['2027-02-15', [['Running', 1]]]]);
+  assert.deepEqual([doc.tasks.length, doc.tasks[2].done, app.Dashboard.eventsFor('2027-03-04').map((e) => e.title).join()], [5, true, 'Aula de condução']);
+
+  // As after a reload: the chat only keeps plain data.
+  plain(said).reverse().forEach((e) => app.TutorData.undo(e));
+  assert.deepEqual(app.saved(), before);
+});
+
+test('Undo still does the right thing after he has changed the day himself', () => {
+  const app = open(TUESDAY, TASKS), m = app.PDModules.meals;
+  const save = (text, call) => app.TutorData.apply(app.told(text, [call]).entries[0]);
+  const run = save('ran 5 km', ['log_cardio', { activity: 'run', km: 5 }]), pullUps = save('pull ups 1x8', ['log_sets', { exercise: 'pull ups', sets: 1, reps: 8 }]);
+  const weight = save('78 kg today', ['log_weight', { kg: 78 }]);
+  // The Workouts page writes the sets its own way, and the weight was a typo.
+  app.Store.update((d) => {
+    const s = d.modules.workout.sessions[0];
+    s.exercises = [{ name: 'Squat', sets: [{ reps: 5, weight: 90 }] }, { name: run.data.exercise, sets: [{ km: 5, min: 0 }] }, { name: pullUps.data.exercise, sets: [{ reps: 8, weight: 0 }] }];
+  });
+  m.setWeight(76, '2027-02-16');
+  [run, pullUps, weight].forEach((e) => app.TutorData.undo(e));
+  assert.deepEqual(plain(app.Store.get().modules.workout.sessions.map((s) => s.exercises.map((x) => x.name))), [['Squat']]);
+  assert.equal(m.summary('2027-02-16').body.weight, 76);
+});
+
+test('questions are answered from what is saved', () => {
+  const app = open(TUESDAY, TASKS), ask = (text, what, day) => plain(app.TutorData.answer(app.told(text, [['look_up', { what, ...(day && { day }) }]]).show));
+  for (const [text, calls] of [
+    ['exame de ES no dia 22 às 9h', [event('exame de ES', '2024-05-22', '09:00')]],
+    ['entregar o projeto até quinta', [['add_task', { title: 'entregar o projeto', due: 'thursday' }]]],
+    ['ate a banana yesterday', [food('snack', [['banana', 1, 'piece']], 'yesterday')]],
+    ['deadlift 5x3 at 140', [['log_sets', { exercise: 'deadlift', sets: 5, reps: 3, weight_kg: 140 }]]],
+  ]) app.told(text, calls).entries.forEach((e) => app.TutorData.apply(e));
+  const rows = (a) => a.rows.map((r) => `${r.title} · ${r.detail}`);
+  assert.deepEqual(rows(ask('quando é o próximo exame?', 'exams')), ['Exame de ES · Mon 22 Feb · 09:00']);
+  assert.deepEqual(rows(ask('o que tenho na quinta?', 'schedule', 'thursday')), ['Entregar o projeto · Due Thu 18 Feb']);
+  assert.deepEqual(rows(ask('what did i do last time at the gym?', 'workouts')), ['Deadlift · 5 × 3 at 140 kg']);
+  assert.equal(rows(ask('o que comi ontem?', 'food', 'yesterday'))[1], 'Banana · Snack · 107 kcal · 120 g');
+  assert.equal(ask('what did i eat today?', 'food', 'today').empty, 'Nothing logged today.');
+  assert.equal(ask('what\'s left on my to do list?', 'tasks').rows.length, 5);
+});
+
+test('nonsense from the model breaks nothing', () => {
+  const app = open(TUESDAY, TASKS), tools = app.TutorActions.TOOLS;
+  const odd = [null, undefined, '', -1, 0, 3, 80, NaN, [], {}, [null], [{ food: 'eggs' }], [{ food: 'pizza', quantity: -3, unit: 'ml' }], ['oats'], { food: 'eggs', quantity: 2 }, true, 'today', '99:99', '2027-13-45', 'friday', 'lunch', 'bench press', 'água', 'constructor', '__proto__'];
+  const texts = ['2 eggs and 80 g of oats for breakfast', 'bench press 3x8 at 60 kg', 'corri 5 km em 27 minutos', 'bebi 1/0 litros de água', '', '🙂', 'dia 31', 'every friday 25:99', '((((', 'às às às', 'constructor', 'add a task'];
+  app.Store.update((d) => { d.modules.workout = { version: 1, unit: 'kg', sessions: [] }; });
+  let seed = 1; // the same choices every time
+  const pick = (list) => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return list[((t ^ (t >>> 14)) >>> 0) % list.length]; };
+  for (let i = 0; i < 300; i++) {
+    const text = pick(texts), before = app.Store.exportJSON().replace(/"exported".*/, '');
+    const calls = [1, 2].map(() => { const t = pick(tools); return [t.name, pick([0, 1, 2, 3, 4]) ? Object.fromEntries(Object.keys(t.parameters.properties).map((k) => [k, pick(odd)])) : pick(odd)]; });
+    const p = app.told(text, calls, pick(odd)), at = `${text} ${JSON.stringify(calls)}`;
+    for (const row of shown(app, p)) assert.doesNotMatch(row, /undefined|NaN|null|\[object/, at);
+    if (p.show) app.TutorData.answer(p.show);
+    p.entries.filter((e) => !e.hold).map((e) => app.TutorData.apply(e)).reverse().forEach((e) => app.TutorData.undo(e));
+    assert.equal(app.Store.exportJSON().replace(/"exported".*/, ''), before, at);
+  }
 });

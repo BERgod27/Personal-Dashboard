@@ -1,5 +1,6 @@
 /* Tutor (js/tutor.js): the Ask button and the chat panel. Reads css/tokens.css.
-   Phone: button above the tab bar, chat opens full screen. Desktop: a panel in the bottom-right corner. */
+   Phone: button above the tab bar, chat opens full screen. Desktop: a panel in the bottom-right corner.
+   The panel is a solid surface, so its rows and cards sit in dark insets (--well). */
 
 .tutor-fab {
   position: fixed; z-index: 40;
@@ -16,6 +17,12 @@
 .tutor-fab svg.ic { color: var(--text-2); }
 .tutor-fab:hover { border-color: var(--border-hover); }
 .tutor-fab:active { transform: scale(0.97); }
+/* a running rest timer has the spot above the tab bar, so Ask moves up; in Workouts it
+   steps aside until the rest is over, because up there it would cover the sets to tick */
+@media (max-width: 959px) {
+  body:has(.wt-layer.has-rest) .tutor-fab { bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 92px); }
+  body:has(.wt-layer.has-rest):has(.app[data-view="workouts"]) .tutor-fab { display: none; }
+}
 .tutor-open .tutor-fab { opacity: 0; pointer-events: none; }
 
 .tutor-panel {
@@ -43,6 +50,7 @@
   scrollbar-width: thin; scrollbar-color: var(--surface-4) transparent;
 }
 .tt-empty { margin-top: auto; display: grid; gap: var(--space-1); }
+.is-setup .tt-empty { margin-block: 0; }
 .tt-empty-title { font-size: var(--fs-14); font-weight: var(--fw-medium); }
 .tt-empty-text { font-size: var(--fs-13); color: var(--text-2); }
 .tt-suggest-label { margin-top: var(--space-4); font-size: var(--fs-12); color: var(--text-3); }
@@ -58,6 +66,8 @@
 .tt-suggestion svg.ic { color: var(--text-3); }
 .tt-suggestion:hover { background: var(--fill-1); }
 .tt-suggestion:focus-visible { outline-offset: -2px; }
+.tt-suggestion:disabled { cursor: default; background: none; color: var(--text-2); }
+.tt-suggestion:disabled svg.ic { display: none; }
 
 .tt-msg { font-size: var(--fs-14); line-height: var(--lh-body); overflow-wrap: anywhere; }
 .tt-msg.is-user {
@@ -65,25 +75,41 @@
   background: var(--surface-3); border-radius: var(--radius); border-bottom-right-radius: var(--radius-xs);
 }
 .tt-msg.is-bot { align-self: stretch; color: var(--text-1); }
-.tt-msg p { margin: 0 0 var(--space-2); }
-.tt-msg > :last-child { margin-bottom: 0; }
-.tt-msg strong { font-weight: var(--fw-semibold); }
-.tt-msg .tt-h { font-weight: var(--fw-semibold); margin-top: var(--space-1); }
-.tt-msg ul, .tt-msg ol { margin: 0 0 var(--space-2); padding-left: 1.25em; }
-.tt-msg li { margin: 2px 0; }
-.tt-msg li::marker { color: var(--text-3); }
-.tt-msg code { font: 0.86em var(--font-mono); padding: 1px 4px; border-radius: var(--radius-xs); background: var(--surface-3); }
-.tt-msg pre { margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--input-bg); border: 1px solid var(--border); overflow-x: auto; }
-.tt-msg pre code { padding: 0; background: none; font-size: var(--fs-12); }
-.tt-msg a { color: var(--accent-text); }
-.tt-table { overflow-x: auto; margin: 0 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.tt-msg table { border-collapse: collapse; font-size: var(--fs-13); min-width: 100%; }
-.tt-msg th, .tt-msg td { padding: 6px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-.tt-msg tr:last-child td { border-bottom: 0; }
-.tt-msg th { font-weight: var(--fw-medium); color: var(--text-2); background: var(--surface-2); }
+.tt-msg > * + * { margin-top: var(--space-2); }
+.tt-msg > .tt-rows + .tt-label { margin-top: var(--space-4); }
 .tt-thinking { color: var(--text-3); font-size: var(--fs-13); }
+.tt-label { font-size: var(--fs-12); color: var(--text-3); }
 
-.tt-note { padding: var(--space-2) var(--space-4) 0; font-size: var(--fs-13); color: var(--warning); }
+/* one saved, waiting or looked-up thing per row */
+.tt-rows { list-style: none; margin: 0; padding: 0; background: var(--well); border-radius: var(--radius-sm); overflow: hidden; }
+.tt-row { display: flex; align-items: center; gap: var(--space-3); min-height: 48px; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); }
+.tt-row + .tt-row { border-top: 1px solid var(--border); }
+.tt-row-text { flex: 1; min-width: 0; display: grid; gap: 1px; line-height: 1.35; }
+.tt-row-title { font-size: var(--fs-14); color: var(--text-1); }
+.tt-row-detail { font-size: var(--fs-12); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.tt-row .btn { flex: none; }
+.tt-row.is-off .tt-row-title { color: var(--text-3); text-decoration: line-through; }
+.tt-need { display: flex; align-items: center; gap: var(--space-2); flex: none; font-size: var(--fs-13); color: var(--text-2); }
+.tt-number { width: 64px; height: var(--control-h); padding: 0 var(--space-2); text-align: right; font-size: var(--fs-16); }
+.tt-number[aria-invalid="true"] { border-color: var(--danger); }
+.tt-open { display: inline-flex; align-items: center; min-height: 24px; padding-block: var(--hit); font-size: var(--fs-13); color: var(--accent-text); text-underline-offset: 3px; }
+.tt-details { font-size: var(--fs-12); color: var(--text-3); }
+.tt-details summary { cursor: pointer; padding-block: var(--hit); }
+.tt-details code { display: block; margin-top: var(--space-1); font-family: var(--font-mono); overflow-wrap: anywhere; }
+
+/* setting up: the one-time download */
+.tt-model { padding: var(--space-2) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom)); }
+.tt-card { display: grid; justify-items: start; gap: var(--space-2); padding: var(--space-4); background: var(--well); border-radius: var(--radius-sm); }
+.tt-card h3 { font-size: var(--fs-16); letter-spacing: var(--tracking-tight); }
+.tt-card p { font-size: var(--fs-13); line-height: var(--lh-body); color: var(--text-2); }
+.tt-card .btn { margin-top: var(--space-2); }
+.tt-progress { display: grid; gap: var(--space-2); width: 100%; font-variant-numeric: tabular-nums; }
+.tt-bar { height: 8px; border-radius: 4px; background: var(--fill-2); overflow: hidden; }
+.tt-bar span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.tt-about { margin-top: var(--space-3); font-size: var(--fs-12); color: var(--text-3); }
+.tt-about .linklike { padding: var(--hit) 0; border: 0; background: none; color: var(--text-2); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+.tt-note { padding: var(--space-2) var(--space-4) 0; font-size: var(--fs-13); color: var(--text-3); }
 .tt-note:empty { display: none; }
 
 .tt-composer {
@@ -94,7 +120,7 @@
 }
 .tt-composer:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-soft); }
 .tt-composer textarea {
-  flex: 1; height: auto; min-height: 24px; max-height: 160px; margin: 4px 0; padding: 0; resize: none;
+  flex: 1; height: auto; min-height: 1lh; max-height: 160px; margin: calc((var(--control-h) - 1lh) / 2) 0; padding: 0; resize: none; /* one line sits level with the button */
   border: 0; border-radius: 0; outline: 0; background: none; box-shadow: none; color: var(--text-1);
   font: var(--fs-16)/1.45 var(--font-sans);
 }

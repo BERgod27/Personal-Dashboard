@@ -119,7 +119,7 @@
 
   // Everything of the signed-in user kept in this browser.
   function forget() {
-    KEYS.concat([META, 'pd.tutor.chat', 'pd.workouts.draft.v1']).forEach(function (k) { try { ls.removeItem(k); } catch (e) {} });
+    KEYS.concat([META, 'pd.tutor.chat', 'pd.tutor.chat.v2', 'pd.workouts.draft.v1']).forEach(function (k) { try { ls.removeItem(k); } catch (e) {} });
     if (!window.caches) return Promise.resolve();
     // Without the cached page, the next launch asks the server and reaches the sign-in page.
     return Promise.all([caches.delete('pd-data'), caches.open('pd-shell').then(function (c) { return c.delete('/'); })]).catch(function () {});

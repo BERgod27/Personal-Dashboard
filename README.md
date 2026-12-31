@@ -8,7 +8,7 @@
 |---|---|
 | **Scope** | 5 product areas, about 16,000 lines of JavaScript, CSS, HTML and Python |
 | **Stack** | Vanilla JS front end, Node.js 22 server, Postgres or SQLite, Python scripts |
-| **Quality** | 90 automated tests (Node test runner and Python `unittest`), all passing |
+| **Quality** | 95 automated tests (Node test runner and Python `unittest`), all passing |
 | **Shipped** | Deployed on Render + Neon Postgres from a one-file Blueprint; installable on a phone |
 | **Built** | October to December 2026, about 70 commits merged through pull requests |
 
@@ -51,6 +51,11 @@
 - Weight trend smoothed with an exponential moving average, so daily water swings don't hide the direction.
 - A goal calculator that starts from Mifflin-St Jeor and, after two weeks of logs, switches to the user's measured burn: average intake minus the energy implied by the weight trend.
 
+### Ask: say it, and it is filled in
+- A chat on every tab turns a sentence in English or Portuguese into entries: *2 eggs and 80 g of oats for breakfast*, *supino 4x8 com 70 kg*, *dentist on Friday at 15:30*. It fills in meals, water, weight, workouts, tasks and events, each with an Undo, and answers *what do I have tomorrow?* from what is saved.
+- It runs on a small open model (Gemma 4 E2B) **on the device**, on its graphics chip through WebGPU: no API key, no cost, and what you type is not sent anywhere. It needs Chrome or Edge and one 2 GB download per device, which survives a pause, a lost connection or a closed tab.
+- **The model only picks the action.** Days, times, distances and amounts are read from the sentence by plain code, foods and exercises are looked up in the app's own lists, and what doesn't add up waits for a tap. Of 144 sentences it had never seen, 133 came out right the first time and 2 saved something they shouldn't have (the same model, run in llama.cpp). Of 50 longer ones that list several things, 43 did (run in LiteRT-LM); for most of the rest, the chat asked or said what was missing.
+
 ### News: stories, topics and a globe
 ![News globe: the top stories pinned where they happened](docs/screenshots/news-globe.png)
 
@@ -66,6 +71,8 @@
 
 Works from 375 px wide, with a bottom tab bar, and installs to the home screen. The hosted app opens at once and without a connection: a service worker (`sw.js`) keeps its files, the timetable and the last headlines on the device, and changes made offline are sent when the connection is back.
 
+A native **Android app** (Kotlin, Jetpack Compose) has the same five pages, shares the account and works offline: [`android/`](android/README.md).
+
 ## Architecture
 
 ```
@@ -75,6 +82,7 @@ Works from 375 px wide, with a bottom tab bar, and installs to the home screen. 
   │   module registry ── quick-add parser        │
   │ Modules (each also runs standalone):         │
   │   uni · workouts · meals · news              │
+  │ Ask tutor: model in a worker (WebGPU)        │
   │ localStorage  ◄── online.js (hosted mode)    │
   └────────────────────────┬─────────────────────┘
                            │ JSON over HTTPS, same origin
@@ -98,6 +106,7 @@ Works from 375 px wide, with a bottom tab bar, and installs to the home screen. 
 |---|---|
 | Front end | Vanilla JavaScript (IIFEs, ES modules, a Web Component with shadow DOM), HTML, CSS custom properties. No framework, bundler or transpiler. |
 | Design | One token file for colour, type, spacing and motion; frosted-glass surfaces with a solid fallback for browsers without blur or with reduced transparency; self-hosted Inter. |
+| On-device AI | Gemma 4 E2B on [LiteRT-LM](vendor/litert-lm-0.21.0/README.md) (WebGPU and WebAssembly) in a Web Worker, kept in the browser's private file storage. |
 | Server | Node.js 22 (`node:http`, `node:crypto`, built-in `node:sqlite`, `node:test`) and a handful of dependencies: `pg` and an HTML parser for SIGARRA's pages. |
 | Data | `localStorage`; Postgres (Neon) or SQLite on the server. |
 | Scripts | Python 3, standard library only, for the local uni sync and the exercise-data build. |
@@ -108,7 +117,7 @@ Works from 375 px wide, with a bottom tab bar, and installs to the home screen. 
 - Passwords hashed with scrypt; sign-in rate limited and constant-time for unknown usernames.
 - Random session tokens in an HttpOnly, SameSite=Lax, Secure cookie, stored only as SHA-256 hashes; "sign out on all devices".
 - State-changing requests must come from the same origin.
-- Strict Content Security Policy (only the site's own scripts, no CDNs, no framing) plus HSTS, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, CORP and COOP.
+- Strict Content Security Policy (only the site's own scripts, no CDNs, no framing; only the tutor's worker may run WebAssembly and reach the host of its model) plus HSTS, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, CORP and COOP.
 - Only front-end files are served; server code and data are refused under any spelling of their names (case, trailing dot, backslash).
 - The Moodle link and a remembered SIGARRA password are encrypted with AES-256-GCM under a key derived (HKDF) from a secret that lives only in the host's environment. A password SIGARRA rejects is deleted at once, so background refreshes can't lock the account.
 - The SIGARRA client only talks to `*.up.pt` and refuses redirects elsewhere; news feeds may only redirect to public https addresses and are capped at 5 MB.
@@ -146,9 +155,10 @@ Without `DATABASE_URL` it uses a local SQLite file.
 **Tests:**
 
 ```bash
-cd server && npm test                                     # server: 62 tests
+cd server && npm test                                     # server: 64 tests
 node --test modules/news/test/*.test.mjs                  # news: 32 tests (from the repo root)
 cd modules/uni && python3 -m unittest discover -s tests   # uni sync: 8 tests
+cd android && ./gradlew :core:test :app:testDebugUnitTest # Android app: 63 tests (needs the Android SDK)
 ```
 
 ## Deploy
@@ -164,12 +174,14 @@ Full steps and every environment variable: [server/README.md](server/README.md).
 index.html, login.html   page shells
 sw.js                    service worker: the hosted app opens offline
 css/                     tokens.css (design tokens), app.css, online.css
-js/                      shell: store, module registry, daily view, tabs; online.js for hosted mode
+js/                      shell: store, module registry, daily view, tabs; online.js for hosted mode; tutor*.js for Ask
 modules/uni/             uni panel + Python sync script
 modules/workouts/        workout tracker, exercise library, insights, CSV import/export
 modules/meals/           meal planner and nutrition tracker
 modules/news/            feed parser, story grouping, globe, <news-panel> component
+vendor/                  LiteRT-LM, the engine that runs the tutor's model
 server/                  Node server: auth, sync, SIGARRA/Moodle, news, tests
+android/                 native Android app for the same account (Kotlin, Jetpack Compose)
 ```
 
 Each module has its own README with its data format and how to mount it elsewhere.

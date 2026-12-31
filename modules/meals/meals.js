@@ -762,9 +762,19 @@
     if (Object.keys(b).length) state.body[date] = b; else delete state.body[date];
   }
 
-  // Panels mounted on this page, so a change made through the module API (the Today card)
-  // reaches them before they save their own copy of the data.
+  // Panels mounted on this page, so a change made through the module API (the Today card, Ask
+  // tutor) reaches them before they save their own copy of the data.
   var instances = [];
+  function commitOutside(state) { save(state); instances.forEach(function (f) { f(); }); }
+
+  function mealGrams(meal) { return meal.items.reduce(function (n, it) { return n + num(it.grams, 0); }, 0); }
+  // Every food plus his saved meals, which count as one food that weighs as much as the whole meal.
+  function pickable(state) {
+    return allFoods(state).concat(state.meals.map(function (m) {
+      var g = mealGrams(m) || 1;
+      return { id: 'meal:' + m.id, name: m.name, grams: g, kcal: mealMacros(state, m).kcal / g * 100 };
+    }));
+  }
 
   /* ---------- UI ---------- */
 
@@ -778,8 +788,30 @@
 
     root.classList.add('pdm');
 
-    function commit() { save(state); render(); }
-    function flash(text) { view.msg = text; render(); setTimeout(function () { if (view.msg === text) { view.msg = ''; render(); } }, 2500); }
+    function commit() { closeToast(true); save(state); render(); }
+
+    // A short message on <body>, over the page. It never redraws the panel, so a form keeps what was typed.
+    // undo: puts back what the last commit changed; the offer goes away at the next change.
+    var toast = null, toastTimer = 0;
+    function closeToast(undoOnly) {
+      if (!toast || (undoOnly && !toast.hasUndo)) return;
+      clearTimeout(toastTimer); toast.remove(); toast = null;
+    }
+    function flash(text, undo) {
+      closeToast();
+      toast = h('div', { class: 'pdm-toast', role: 'status' }, h('span', null, text),
+        undo ? h('button', { type: 'button', onclick: function () { closeToast(); undo(); } }, 'Anular') : null);
+      toast.hasUndo = !!undo;
+      document.body.appendChild(toast);
+      toastTimer = setTimeout(closeToast, undo ? 7000 : 4000);
+    }
+    // Runs change(), saves, and offers to take it back.
+    function commitUndo(text, change) {
+      var before = JSON.stringify(state);
+      change(); commit();
+      flash(text, function () { state = JSON.parse(before); commit(); });
+    }
+    function lab(text, input, cls) { return h('label', { class: 'pdm-lab ' + (cls || '') }, h('span', null, text), input); }
 
     // Two-step confirm inside the panel (window.confirm is blocked in sandboxed frames).
     function twoStep(armedLabel, action) {
@@ -799,7 +831,7 @@
 
     function onStorage(ev) { if (ev.key === STORAGE_KEY) { state = load(); render(); } }
     window.addEventListener('storage', onStorage);
-    function reload() { state = load(); render(); }
+    function reload() { closeToast(true); state = load(); render(); }
     instances.push(reload);
 
     function datalist(id, includeMeals) {
@@ -849,8 +881,11 @@
         h('button', { class: 'pdm-btn ghost icon', 'aria-label': 'Dia seguinte', title: 'Dia seguinte', onclick: function () { view.date = addDays(view.date, 1); render(); } }, icon('right')),
         date !== today() ? h('button', { class: 'pdm-btn ghost', onclick: function () { view.date = today(); render(); } }, 'Hoje') : null,
         hasPlan ? h('button', { class: 'pdm-btn primary', onclick: function () {
-          var n = 0; SLOTS.forEach(function (s) { n += logPlanned(s[0]); });
-          save(state); flash(n ? n + (n > 1 ? ' itens planeados registados' : ' item planeado registado') : 'Não há nada planeado para registar');
+          var before = JSON.stringify(state), n = 0;
+          SLOTS.forEach(function (s) { n += logPlanned(s[0]); });
+          if (!n) { flash('As notas do plano não têm valores para registar'); return; }
+          commit();
+          flash(n + (n > 1 ? ' itens planeados registados' : ' item planeado registado'), function () { state = JSON.parse(before); commit(); });
         } }, 'Registar o plano todo') : null);
 
       var totals = h('div', { class: 'pdm-card pdm-totals' },
@@ -885,27 +920,33 @@
           h('div', { class: 'pdm-row spread' }, h('h3', null, s[1]), h('span', { class: 'pdm-muted pdm-num' }, r0(st.kcal) + ' kcal')),
           planned.length ? h('div', { class: 'pdm-planned' },
             h('span', { class: 'pdm-muted' }, 'Planeado: ' + planned.map(function (e) { return planEntryLabel(state, e); }).join(', ')),
-            h('button', { class: 'pdm-btn small', onclick: function () { var n = logPlanned(key); save(state); flash(n ? s[1] + ' registado' : 'As notas do plano não têm valores para registar'); } }, 'Registar')) : null,
+            h('button', { class: 'pdm-btn small', onclick: function () {
+              var before = JSON.stringify(state);
+              if (!logPlanned(key)) { flash('As notas do plano não têm valores para registar'); return; }
+              commit();
+              flash(s[1] + ' registado', function () { state = JSON.parse(before); commit(); });
+            } }, 'Registar')) : null,
           items.length ? h('ul', { class: 'pdm-list' }, items.map(function (e) {
             return h('li', null,
               h('div', { class: 'grow' }, h('div', null, e.name, e.grams ? h('span', { class: 'pdm-muted' }, ' · ' + r0(e.grams) + ' g') : null), macroLine(e)),
               h('button', { class: 'pdm-x', 'aria-label': 'Remover ' + e.name, onclick: function () {
-                state.log[date][key] = items.filter(function (x) { return x.id !== e.id; }); commit();
+                commitUndo(e.name + ' removido', function () { state.log[date][key] = items.filter(function (x) { return x.id !== e.id; }); });
               } }, icon('x')));
           })) : null,
           h('div', { class: 'pdm-row' }, pick, grams, h('span', { class: 'pdm-muted' }, 'g'), h('button', { class: 'pdm-btn', onclick: add }, 'Adicionar'), datalist(listId, true)));
       });
 
       // Quick add for things not in the food list (restaurant meal, snack bar...).
-      var qName = h('input', { class: 'pdm-input grow', placeholder: 'O que comeste?' });
+      var qName = h('input', { class: 'pdm-input grow', placeholder: 'ex.: Francesinha' });
       var qSlot = h('select', { class: 'pdm-input' }, SLOTS.map(function (s) { return h('option', { value: s[0] }, s[1]); }));
-      var qK = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', placeholder: 'kcal' });
-      var qP = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', placeholder: 'P g', 'aria-label': 'Proteína (g)' });
-      var qC = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', placeholder: 'HC g', 'aria-label': 'Hidratos (g)' });
-      var qF = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', placeholder: 'G g', 'aria-label': 'Gordura (g)' });
+      var qK = h('input', { class: 'pdm-input w-num', type: 'number', min: '0' });
+      var qP = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', placeholder: 'g' });
+      var qC = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', placeholder: 'g' });
+      var qF = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', placeholder: 'g' });
       var quick = h('details', { class: 'pdm-card' },
         h('summary', null, 'Adicionar rápido (sem procurar alimento)'),
-        h('div', { class: 'pdm-row wrap' }, qName, qSlot, qK, qP, qC, qF,
+        h('div', { class: 'pdm-row fields' }, lab('O que comeste?', qName, 'grow'), lab('Refeição', qSlot),
+          h('div', { class: 'pdm-macrofields' }, lab('kcal', qK), lab('Proteína', qP), lab('Hidratos', qC), lab('Gordura', qF)),
           h('button', { class: 'pdm-btn primary', onclick: function () {
             if (!qName.value.trim() || !(num(qK.value, 0) > 0)) { flash('Indica um nome e as calorias'); return; }
             var slot = qSlot.value;
@@ -929,7 +970,7 @@
       var slotSel = h('select', { class: 'pdm-input', 'aria-label': 'Refeição' }, SLOTS.map(function (s) {
         return h('option', { value: s[0], selected: s[0] === view.planSlot ? true : null }, s[1]);
       }));
-      var pick = h('input', { class: 'pdm-input grow', list: 'pdm-dl-plan', placeholder: 'Alimento, refeição guardada ou nota (ex.: "jantar fora")' });
+      var pick = h('input', { class: 'pdm-input grow', list: 'pdm-dl-plan', placeholder: 'ex.: arroz, ou jantar fora' });
       var grams = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', value: '100', 'aria-label': 'Gramas' });
 
       function add() {
@@ -953,7 +994,7 @@
         wk !== mondayOf(today()) ? h('button', { class: 'pdm-btn ghost', onclick: function () { view.week = mondayOf(today()); render(); } }, 'Esta semana') : null,
         h('span', { class: 'grow' }),
         h('button', { class: 'pdm-btn ghost', onclick: function () {
-          var n = 0;
+          var before = JSON.stringify(state), n = 0;
           days.forEach(function (d) {
             var src = state.plan[addDays(d, -7)];
             if (!src) return;
@@ -962,13 +1003,13 @@
             state.plan[d] = copy;
           });
           if (!n) { flash('A semana passada não tem plano para copiar'); return; }
-          save(state); flash('Plano da semana passada copiado');
+          commit(); flash('Plano da semana passada copiado', function () { state = JSON.parse(before); commit(); });
         } }, 'Copiar semana passada'),
-        h('button', { class: 'pdm-btn ghost', onclick: twoStep('Toca outra vez para limpar', function () {
-          days.forEach(function (d) { delete state.plan[d]; }); commit();
-        }) }, 'Limpar semana'));
+        h('button', { class: 'pdm-btn ghost', onclick: function () {
+          commitUndo('Semana limpa', function () { days.forEach(function (d) { delete state.plan[d]; }); });
+        } }, 'Limpar semana'));
 
-      var form = h('div', { class: 'pdm-card' }, h('div', { class: 'pdm-row wrap' }, daySel, slotSel, pick, grams, h('span', { class: 'pdm-muted' }, 'g'),
+      var form = h('div', { class: 'pdm-card' }, h('div', { class: 'pdm-row fields' }, lab('Dia', daySel), lab('Refeição', slotSel), lab('Alimento, refeição guardada ou nota', pick, 'grow'), lab('Gramas', grams, 'num'),
         h('button', { class: 'pdm-btn primary', onclick: add }, 'Adicionar ao plano'), datalist('pdm-dl-plan', true)));
 
       var grid = h('div', { class: 'pdm-week' }, days.map(function (d, i) {
@@ -982,8 +1023,8 @@
             return h('div', { class: 'pdm-dayslot' }, h('div', { class: 'pdm-label' }, s[1]),
               h('ul', { class: 'pdm-list tight' }, list.map(function (e) {
                 return h('li', { class: e.kind === 'note' ? 'is-note' : null }, h('span', { class: 'grow' }, planEntryLabel(state, e)),
-                  h('button', { class: 'pdm-x', 'aria-label': 'Remover', onclick: function () {
-                    p[s[0]] = list.filter(function (x) { return x.id !== e.id; }); commit();
+                  h('button', { class: 'pdm-x', 'aria-label': 'Remover ' + planEntryLabel(state, e), onclick: function () {
+                    commitUndo(planEntryLabel(state, e) + ' removido', function () { p[s[0]] = list.filter(function (x) { return x.id !== e.id; }); });
                   } }, icon('x')));
               })));
           }),
@@ -1026,8 +1067,8 @@
 
       // Saved meal builder
       var d = view.draft;
-      var dName = h('input', { class: 'pdm-input grow', placeholder: 'Nome da refeição, ex.: Papas de aveia', value: d.name, oninput: function (e) { d.name = e.target.value; } });
-      var dPick = h('input', { class: 'pdm-input grow', list: 'pdm-dl-foods', placeholder: 'Ingrediente' });
+      var dName = h('input', { class: 'pdm-input grow', placeholder: 'ex.: Papas de aveia', value: d.name, oninput: function (e) { d.name = e.target.value; } });
+      var dPick = h('input', { class: 'pdm-input grow', list: 'pdm-dl-foods', placeholder: 'Procurar alimento' });
       var dGrams = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', value: '100', 'aria-label': 'Gramas' });
       function addIng() {
         var r = resolvePick(state, dPick.value);
@@ -1039,13 +1080,13 @@
 
       out.push(h('section', { class: 'pdm-card' },
         h('h3', null, d.id ? 'Editar refeição guardada' : 'Nova refeição guardada'),
-        h('div', { class: 'pdm-row' }, dName),
+        h('div', { class: 'pdm-row fields' }, lab('Nome da refeição', dName, 'grow')),
         d.items.length ? h('ul', { class: 'pdm-list tight' }, d.items.map(function (it, i) {
           var f = findFood(state, it.foodId);
           return h('li', null, h('span', { class: 'grow' }, (f ? f.name : it.foodId) + ' · ' + r0(it.grams) + ' g'),
             h('button', { class: 'pdm-x', 'aria-label': 'Remover ingrediente', onclick: function () { d.items.splice(i, 1); render(); } }, icon('x')));
         })) : null,
-        h('div', { class: 'pdm-row' }, dPick, dGrams, h('span', { class: 'pdm-muted' }, 'g'), h('button', { class: 'pdm-btn ghost', onclick: addIng }, 'Adicionar ingrediente'), datalist('pdm-dl-foods', false)),
+        h('div', { class: 'pdm-row fields' }, lab('Ingrediente', dPick, 'grow'), lab('Gramas', dGrams, 'num'), h('button', { class: 'pdm-btn', onclick: addIng }, 'Adicionar ingrediente'), datalist('pdm-dl-foods', false)),
         h('div', { class: 'pdm-row spread' }, d.items.length ? macroLine(dm) : h('span'),
           h('span', null,
             d.id ? h('button', { class: 'pdm-btn ghost', onclick: function () { view.draft = { name: '', items: [] }; render(); } }, 'Cancelar') : null,
@@ -1067,14 +1108,15 @@
         })) : h('div', { class: 'pdm-muted' }, 'Guarda as refeições que comes muitas vezes para as registar ou planear de uma vez.')));
 
       // Custom food
-      var fN = h('input', { class: 'pdm-input grow', placeholder: 'Nome do alimento' });
-      var fK = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', placeholder: 'kcal' });
-      var fP = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', placeholder: 'P g', 'aria-label': 'Proteína (g)' });
-      var fC = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', placeholder: 'HC g', 'aria-label': 'Hidratos (g)' });
-      var fF = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', placeholder: 'G g', 'aria-label': 'Gordura (g)' });
+      var fN = h('input', { class: 'pdm-input grow' });
+      var fK = h('input', { class: 'pdm-input w-num', type: 'number', min: '0' });
+      var fP = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', placeholder: 'g' });
+      var fC = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', placeholder: 'g' });
+      var fF = h('input', { class: 'pdm-input w-num', type: 'number', min: '0', placeholder: 'g' });
       out.push(h('section', { class: 'pdm-card' }, h('h3', null, 'Adicionar alimento'),
         h('div', { class: 'pdm-muted' }, 'Valores por 100 g, do rótulo.'),
-        h('div', { class: 'pdm-row wrap' }, fN, fK, fP, fC, fF, h('button', { class: 'pdm-btn primary', onclick: function () {
+        h('div', { class: 'pdm-row fields' }, lab('Nome do alimento', fN, 'grow'),
+          h('div', { class: 'pdm-macrofields' }, lab('kcal', fK), lab('Proteína', fP), lab('Hidratos', fC), lab('Gordura', fF)), h('button', { class: 'pdm-btn primary', onclick: function () {
           var name = fN.value.trim();
           if (!name || !(num(fK.value, -1) >= 0)) { flash('Indica o nome do alimento e as calorias'); return; }
           if (byName(allFoods(state), name)) { flash('Já existe um alimento com esse nome'); return; }
@@ -1103,7 +1145,7 @@
         });
         listBox.textContent = '';
         listBox.appendChild(rows.length ? h('table', { class: 'pdm-table' },
-          h('thead', null, h('tr', null, h('th', null, 'Alimento (por 100 g)'), h('th', null, 'kcal'), h('th', { title: 'Proteína' }, 'P'), h('th', { title: 'Hidratos de carbono' }, 'HC'), h('th', { title: 'Gordura' }, 'G'), h('th'))),
+          h('thead', null, h('tr', null, h('th', null, 'Alimento (por 100 g)'), h('th', { class: 'pdm-num' }, 'kcal'), h('th', { class: 'pdm-num', title: 'Proteína' }, 'P'), h('th', { class: 'pdm-num', title: 'Hidratos de carbono' }, 'HC'), h('th', { class: 'pdm-num', title: 'Gordura' }, 'G'), h('th'))),
           h('tbody', null, body)) : h('div', { class: 'pdm-muted' }, 'Nenhum alimento encontrado. Podes juntá-lo acima.'));
       }
       function foodRow(f) {
@@ -1352,7 +1394,7 @@
           var s = JSON.parse(text);
           if (!s || s.version !== 1 || !s.log) throw new Error('bad');
           state = upgrade(s);
-          save(state); flash('Cópia de segurança restaurada');
+          commit(); flash('Cópia de segurança restaurada');
         } catch (err) { flash('Isso não é uma cópia de segurança das refeições'); }
       }
       var fileIn = h('input', { type: 'file', accept: 'application/json,.json', class: 'pdm-hidden', onchange: function (e) {
@@ -1377,9 +1419,8 @@
               var json = JSON.stringify(state);
               backupBox.value = json; backupBox.focus(); backupBox.select();
               var copied = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(json) : Promise.reject();
-              copied.then(function () { view.msg = 'Copiado. Cola num sítio seguro, como uma nota.'; },
-                function () { view.msg = 'A cópia está na caixa abaixo. Seleciona tudo e copia.'; })
-                .then(function () { var m = root.querySelector('.pdm-msg'); if (m) m.textContent = view.msg; else root.insertBefore(h('div', { class: 'pdm-msg', role: 'status' }, view.msg), root.querySelector('.pdm-body')); });
+              copied.then(function () { flash('Copiado. Cola num sítio seguro, como uma nota.'); },
+                function () { flash('A cópia está na caixa abaixo. Seleciona tudo e copia.'); });
             } }, 'Exportar como texto'),
             h('button', { class: 'pdm-btn ghost', onclick: function () {
               try {
@@ -1400,16 +1441,15 @@
     }
 
     function render() {
-      var tabs = [['today', 'Hoje'], ['plan', 'Plano semanal'], ['foods', 'Alimentos e refeições'], ['body', 'Corpo'], ['goals', 'Objetivos e histórico']];
+      var tabs = [['today', 'Hoje', ''], ['plan', 'Plano', ' semanal'], ['foods', 'Alimentos', ' e refeições'], ['body', 'Corpo', ''], ['goals', 'Objetivos', ' e histórico']];
       var body = view.tab === 'plan' ? renderPlan() : view.tab === 'foods' ? renderFoods() : view.tab === 'body' ? renderBody()
         : view.tab === 'goals' ? renderGoals() : renderToday();
       root.textContent = '';
       append(root, [
         options.hideTitle ? null : h('h2', { class: 'pdm-title' }, 'Refeições'),
         h('nav', { class: 'pdm-tabs', role: 'tablist' }, tabs.map(function (t) {
-          return h('button', { role: 'tab', 'aria-selected': view.tab === t[0] ? 'true' : 'false', class: 'pdm-tab', onclick: function () { view.tab = t[0]; render(); } }, t[1]);
+          return h('button', { role: 'tab', 'aria-selected': view.tab === t[0] ? 'true' : 'false', class: 'pdm-tab', onclick: function () { view.tab = t[0]; render(); } }, t[1], t[2] ? h('span', { class: 'pdm-more' }, t[2]) : null);
         })),
-        view.msg ? h('div', { class: 'pdm-msg', role: 'status' }, view.msg) : null,
         h('div', { class: 'pdm-body', 'data-tab': view.tab }, body)
       ]);
       // The tab strip is rebuilt on every render and scrolls on a phone: bring the open tab into view.
@@ -1425,6 +1465,7 @@
     return {
       unmount: function () {
         window.removeEventListener('storage', onStorage);
+        closeToast();
         instances = instances.filter(function (f) { return f !== reload; });
         root.textContent = ''; root.classList.remove('pdm');
       },
@@ -1481,11 +1522,45 @@
     addWater: function (ml, date) {
       var state = load(), d = date || today();
       setWater(state, d, waterOn(state, d) + ml);
-      save(state);
-      instances.forEach(function (f) { f(); });
+      commitOutside(state);
     },
     glassSize: function () { return num(load().profile.glass, 250) || 250; },
     todayCard: todayCard,
+    // For Ask tutor. Foods by the names people use ("2 ovos mexidos"), his saved meals included:
+    // [{ text, food, grams } or { text, options }], see food-names.js.
+    findFoods: function (text, unit) { return window.MealFoodNames.findAll(text, pickable(load()), unit); },
+    // Log a food, or a saved meal ('meal:<id>'), and return the ids of the new entries for undo.
+    logFood: function (date, slot, foodId, grams) {
+      var state = load(), meal = findMeal(state, foodId.replace(/^meal:/, '')), food = findFood(state, foodId);
+      var share = meal ? grams / (mealGrams(meal) || 1) : 1;
+      var added = meal ? logEntriesForMeal(state, { items: meal.items.map(function (it) { return { foodId: it.foodId, grams: r1(it.grams * share) }; }) })
+        : food ? [logEntryForFood(food, grams)] : [];
+      if (!added.length) return [];
+      var day = state.log[date] = state.log[date] || {};
+      day[slot] = (day[slot] || []).concat(added);
+      commitOutside(state);
+      return added.map(function (e) { return e.id; });
+    },
+    removeLogged: function (date, ids) {
+      var state = load(), day = state.log[date] || {};
+      SLOTS.forEach(function (s) {
+        if (day[s[0]]) day[s[0]] = day[s[0]].filter(function (e) { return ids.indexOf(e.id) === -1; });
+      });
+      commitOutside(state);
+    },
+    // Body weight for a day. Returns what was there before (0 for nothing), which undoes it.
+    setWeight: function (kg, date) {
+      var state = load(), before = num((state.body[date] || {}).weight, 0);
+      setBody(state, date, 'weight', kg);
+      commitOutside(state);
+      return before;
+    },
+    // What was eaten on a day: [{ slot, name, grams, kcal, protein }].
+    logged: function (date) {
+      var day = dayLog(load(), date), out = [];
+      SLOTS.forEach(function (s) { (day[s[0]] || []).forEach(function (e) { out.push(Object.assign({ slot: s[0] }, e)); }); });
+      return out;
+    },
     // Pure maths, exposed for tests.
     calc: { bmr: bmr, navyBodyFat: navyBodyFat, bmi: bmi, targetsFor: targetsFor, weightTrend: weightTrend, weightSlope: weightSlope }
   };

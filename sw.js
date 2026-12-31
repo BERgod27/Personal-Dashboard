@@ -4,8 +4,11 @@
  * app opens at once and without a connection. Sync of the user's data stays in js/online.js.
  *
  * Files are answered from the copy and refreshed in the background.
- * shortcut: after a deploy one launch can run the previous version, and a refresh that only
- * partly succeeds can mix file versions for one launch; add a versioned cache if that ever bites.
+ * shortcut: after a deploy one launch can run the previous version, and a file it loads late, or a
+ * refresh that only partly succeeds, can be of the other version; add a versioned cache if that
+ * ever bites.
+ * shortcut: a replaced engine of Ask (vendor/, 25 MB) stays in the copy until the site's data is
+ * cleared; delete it in 'activate' the day there is a second version.
  */
 'use strict';
 
@@ -14,17 +17,19 @@ var DATA = 'pd-data';   // the signed-in user's uni data and headlines; js/onlin
 
 // Every file the app loads, including the ones it loads late. server/test/static.test.mjs checks
 // that none is missing here, and that each one exists and is served: a single wrong name fails
-// the install and offline never turns on.
+// the install and offline never turns on. Ask's engine (vendor/) is not here: it is kept the first
+// time it is used, so only devices that use Ask hold it.
 var FILES = [
   '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png',
   '/fonts/Inter-Variable.woff2', '/fonts/Inter-Variable-Ext.woff2', '/img/backdrop.webp',
   '/css/tokens.css', '/css/app.css', '/css/online.css', '/css/tutor.css',
-  '/js/online.js', '/js/store.js', '/js/core.js', '/js/app.js', '/js/tabs.js', '/js/tooltip.js', '/js/tutor.js',
+  '/js/online.js', '/js/store.js', '/js/core.js', '/js/app.js', '/js/tabs.js', '/js/tooltip.js',
+  '/js/tutor.js', '/js/tutor-actions.js', '/js/tutor-data.js', '/js/tutor-worker.js',
   '/js/modules/uni.js', '/js/modules/meals.js', '/js/modules/news.js',
-  '/modules/meals/meals.js', '/modules/meals/meals.css',
+  '/modules/meals/meals.js', '/modules/meals/meals.css', '/modules/meals/food-names.js',
   '/modules/workouts/workouts.css', '/modules/workouts/insights.css', '/modules/workouts/exercises.js',
   '/modules/workouts/workouts.js', '/modules/workouts/insights.js', '/modules/workouts/transfer.js',
-  '/modules/workouts/register.js', '/modules/workouts/exercise-howto.js',
+  '/modules/workouts/register.js', '/modules/workouts/exercise-howto.js', '/modules/workouts/exercise-names.js',
   '/modules/uni/panel.js', '/modules/news/news-panel.js', '/modules/news/globe.js', '/modules/news/world.json'
 ];
 
@@ -62,6 +67,7 @@ self.addEventListener('fetch', function (e) {
 
   e.respondWith(caches.open(data ? DATA : SHELL).then(function (c) {
     return c.match(p).then(function (hit) {
+      if (hit && p.indexOf('/vendor/') === 0) return hit; // the version is in its folder's name: never changes
       var fresh = fetch(req).then(function (res) {
         return ours(res) ? c.put(p, res.clone()).then(function () { return res; }) : res;
       });

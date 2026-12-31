@@ -539,12 +539,18 @@
       if (storage.save(data) === false) toast('Could not save – browser storage is unavailable');
     }
 
-    function toast(msg) {
+    function toast(msg, undo) {
       var old = layer.querySelector('.wt-toast'); if (old) old.remove();
       var t = document.createElement('div');
       t.className = 'wt-toast'; t.setAttribute('role', 'status'); t.textContent = msg;
+      if (undo) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.textContent = 'Undo';
+        b.addEventListener('click', function (e) { e.stopPropagation(); t.remove(); undo(); });
+        t.appendChild(b);
+      }
       layer.appendChild(t);
-      setTimeout(function () { t.remove(); }, 2600);
+      setTimeout(function () { t.remove(); }, undo ? 7000 : 2600);
     }
 
     function muscleOf(name) {
@@ -1270,6 +1276,14 @@
     }
 
     // ----- actions -----
+    // Takes list[i] out of the workout in progress and offers it back for a few seconds.
+    function removeWithUndo(list, i, msg) {
+      var draft = state.draft, item = list.splice(i, 1)[0];
+      toast(msg, function () {
+        if (state.draft !== draft) return;   // finished or discarded since
+        list.splice(Math.min(i, list.length), 0, item); saveDraft(); render();
+      });
+    }
     function blankSet(prev) { return { weight: '', reps: '', km: '', min: '', done: false, warmup: !!(prev && prev.warmup) }; }
     function newPicker(mode, ei) { return { mode: mode, ex: ei, q: '', muscle: 'all', eq: 'all', limit: PICK_PAGE, info: null }; }
     // A template starts a workout with its exercises, set count and target reps; last
@@ -1416,14 +1430,14 @@
         case 'move-up': case 'move-down':
           var to = a === 'move-up' ? ei - 1 : ei + 1;
           d.exercises.splice(to, 0, d.exercises.splice(ei, 1)[0]); state.menuFor = null; state.howFor = null; saveDraft(); break;
-        case 'del-ex': d.exercises.splice(ei, 1); state.menuFor = null; state.howFor = null; saveDraft(); break;
+        case 'del-ex': removeWithUndo(d.exercises, ei, ex.name + ' removed'); state.menuFor = null; state.howFor = null; saveDraft(); break;
         case 'add-set':
           var lastSet = ex.sets[ex.sets.length - 1];
           var ns = blankSet();
           // carry the numbers you just did into the next set, like a paper log
           if (lastSet) ['weight', 'reps', 'km', 'min'].forEach(function (f) { ns[f] = lastSet[f]; });
           ex.sets.push(ns); saveDraft(); break;
-        case 'del-set': ex.sets.splice(si, 1); saveDraft(); break;
+        case 'del-set': removeWithUndo(ex.sets, si, 'Set ' + (si + 1) + ' removed'); saveDraft(); break;
         case 'warm': st.warmup = !st.warmup; saveDraft(); break;
         case 'use-prev': case 'done':
           var last = lastFor(ex.name), p = last && prevSet(last.ex.sets, ex.sets, si), cardio = exKind(ex) === 'cardio';

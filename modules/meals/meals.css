@@ -25,7 +25,7 @@
 }
 .pdm-tab {
   background: none; border: 0; border-radius: var(--radius-pill); color: var(--text-2);
-  height: 36px; padding: 0 var(--space-4); font: inherit; font-size: var(--fs-13); font-weight: var(--fw-medium);
+  height: var(--tab-h); padding: 0 var(--space-4); font: inherit; font-size: var(--fs-13); font-weight: var(--fw-medium);
   cursor: pointer; white-space: nowrap; flex: none;
   transition: color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
@@ -40,7 +40,7 @@
 }
 .pdm-card > summary {
   cursor: pointer; font-weight: var(--fw-medium); font-size: var(--fs-14); color: var(--text-2); list-style: none;
-  display: flex; align-items: center; gap: var(--space-2); margin: calc(-1 * var(--space-1)) 0; border-radius: var(--radius-xs);
+  display: flex; align-items: center; gap: var(--space-2); margin: calc(-1 * var(--space-3)) 0; min-height: 44px; border-radius: var(--radius-xs);
 }
 .pdm-card > summary::-webkit-details-marker { display: none; }
 .pdm-card > summary::before {
@@ -50,6 +50,7 @@
   transition: transform var(--dur-fast) var(--ease-out);
 }
 .pdm-card[open] > summary::before { transform: rotate(90deg); }
+.pdm-card[open] > summary { margin-bottom: 0; }
 .pdm-card > summary:hover { color: var(--text-1); }
 .pdm details.pdm-card:not([open]) { gap: 0; }
 
@@ -64,12 +65,12 @@ div.pdm-muted { max-width: 70ch; } /* help text keeps a readable line length on 
 .pdm-hidden { display: none; }
 
 .pdm-input {
-  font: inherit; font-size: var(--fs-14); color: var(--text-1); background-color: var(--input-bg); border: 1px solid var(--border-strong);
+  font: inherit; font-size: var(--fs-14); color: var(--text-1); background-color: var(--input-bg); border: 1px solid var(--border-input);
   border-radius: var(--radius-sm); padding: 0 10px; min-width: 0; height: var(--control-h);
   transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .pdm-input::placeholder { color: var(--text-3); }
-.pdm-input:hover { border-color: var(--border-hover); }
+.pdm-input:hover { border-color: var(--text-3); }
 .pdm-input.grow { min-width: 120px; }
 .pdm-input.w-num { width: 72px; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
 .pdm-input:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-soft); }
@@ -91,25 +92,42 @@ div.pdm-muted { max-width: 70ch; } /* help text keeps a readable line length on 
 .pdm-btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
 .pdm-btn.ghost:hover { background: var(--fill-2); color: var(--text-1); }
 .pdm-btn.icon { width: var(--control-h); padding: 0; }
+.pdm-btn.small, .pdm-link { position: relative; }
+.pdm-btn.small::after { content: ""; position: absolute; inset: calc(-1 * var(--hit)) 0; }
 .pdm-btn.small { height: var(--control-h-sm); padding: 0 10px; font-size: var(--fs-12); }
 .pdm-btn.danger { color: var(--danger); }
 .pdm-x {
   display: inline-grid; place-items: center; border: 0; background: none; color: var(--text-3);
-  width: 28px; height: 28px; border-radius: var(--radius-sm); cursor: pointer; flex: 0 0 auto; padding: 0;
+  width: max(28px, var(--control-h)); height: max(28px, var(--control-h)); border-radius: var(--radius-sm); cursor: pointer; flex: 0 0 auto; padding: 0;
   transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .pdm-x .pdm-ic { width: 14px; height: 14px; }
 .pdm-x:hover { background: var(--danger-soft); color: var(--danger); }
 
 .pdm-datenav { flex-wrap: wrap; gap: var(--space-1); }
-.pdm-date { padding: 0 var(--space-1); font-size: var(--fs-20); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tighter); }
+/* a fixed width, so the next arrow stays under the pointer while the dates change length */
+.pdm-date { min-width: 312px; text-align: center; padding: 0 var(--space-1); font-size: var(--fs-20); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tighter); }
 /* this row and the notes between cards sit straight on the backdrop */
 .pdm-datenav > .pdm-btn.ghost, .pdm-body > .pdm-muted { color: var(--text-on-page, var(--text-2)); }
 .pdm-datenav .pdm-btn.primary { margin-left: auto; }
-.pdm-msg {
-  background: var(--glass-bar, var(--surface-2)); border: 1px solid var(--border-strong); color: var(--text-1); backdrop-filter: var(--glass-filter, none);
-  padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); font-size: var(--fs-13);
+/* on <body>, just above the tab bar, so a message is seen wherever the page is scrolled */
+.pdm-toast {
+  position: fixed; z-index: 45; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabbar-h, 0px) + 16px + env(safe-area-inset-bottom, 0px));
+  width: max-content; max-width: min(480px, calc(100vw - 32px)); display: flex; align-items: center; gap: var(--space-4);
+  background: var(--surface-3); border: 1px solid var(--border-strong); color: var(--text-1); box-shadow: var(--shadow-overlay);
+  padding: var(--space-3) var(--space-4); border-radius: var(--radius); font: var(--fw-regular) var(--fs-13)/1.4 var(--font-sans);
 }
+.pdm-toast button { position: relative; flex: none; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
+.pdm-toast button::after { content: ""; position: absolute; inset: -14px -16px; }
+@media (min-width: 960px) { .pdm-toast { bottom: 24px; } }
+
+/* a field with its name above it: the name stays when the field is filled */
+.pdm-lab { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: var(--fs-13); font-weight: var(--fw-medium); color: var(--text-2); }
+.pdm-lab > .pdm-input { width: 100%; font-weight: var(--fw-regular); }
+.pdm-lab.num { width: 84px; flex: none; }
+.pdm-row.fields { align-items: flex-end; flex-wrap: wrap; row-gap: var(--space-3); }
+.pdm-row.fields > .pdm-lab.grow { flex: 1 1 240px; }
+.pdm-macrofields { display: grid; grid-template-columns: repeat(4, minmax(0, 84px)); gap: var(--space-2); }
 
 .pdm-bar { display: flex; flex-direction: column; gap: 6px; }
 .pdm-bar-head { display: flex; justify-content: space-between; gap: var(--space-2); font-size: var(--fs-13); color: var(--text-2); }
@@ -178,6 +196,7 @@ div.pdm-muted { max-width: 70ch; } /* help text keeps a readable line length on 
 .pdm .pdm-fit { width: auto; flex: none; }
 .pdm-wchart + .pdm-row { margin-left: 52px; }
 .pdm-table th.pdm-num { text-align: right; }
+.pdm-link::after { content: ""; position: absolute; inset: -12px -8px; }
 .pdm-wchart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .pdm-wline { fill: none; stroke: var(--accent-text); stroke-width: 2px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .pdm-wdots path { stroke: var(--text-3); stroke-width: 5px; stroke-linecap: round; vector-effect: non-scaling-stroke; }
@@ -228,6 +247,10 @@ div.pdm-muted { max-width: 70ch; } /* help text keeps a readable line length on 
   .pdm-row.wrap > select.pdm-input { width: auto; flex: none; }
   .pdm-row.wrap > .pdm-input.grow { width: auto; flex: 1 1 240px; }
 }
+@container pdm (min-width: 1040px) {
+  /* seven days in one row, not five and two */
+  .pdm-week { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-2); }
+}
 @container pdm (min-width: 820px) {
   .pdm-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -261,8 +284,13 @@ div.pdm-muted { max-width: 70ch; } /* help text keeps a readable line length on 
   .pdm-wb { grid-template-columns: 1fr; }
   .pdm-totals .pdm-grid3 { grid-template-columns: 1fr; }
   .pdm-totals .pdm-grid3 .pdm-bar-head { flex-direction: row; font-size: var(--fs-13); }
-  .pdm-tab { padding: 0 var(--space-3); }
-  .pdm-date { font-size: var(--fs-16); }
+  /* the short names let all five tabs show at once */
+  .pdm-tab { padding: 0 10px; flex: 1 0 auto; }
+  .pdm-tabs { width: auto; gap: 0; }
+  .pdm-more { display: none; }
+  .pdm-date { font-size: var(--fs-16); min-width: 0; flex: 1 1 calc(100% - 2 * var(--control-h) - 2 * var(--space-1)); }
+  .pdm-macrofields { width: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pdm-row.fields > .pdm-btn { flex: 1; }
   .pdm-slots { grid-template-columns: 1fr; }
   .pdm-row:not(.spread):not(.pdm-datenav) { flex-wrap: wrap; }
   .pdm-datenav .pdm-btn.primary { margin-left: 0; }

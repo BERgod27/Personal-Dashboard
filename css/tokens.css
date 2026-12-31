@@ -4,7 +4,7 @@
    Change a value here and it changes everywhere.
 
    "Smoked glass" theme: dark translucent panels over an out-of-focus photo-like backdrop.
-   - Backdrop: --backdrop (img/backdrop.webp, 10 KB, already blurred), fixed behind everything.
+   - Backdrop: --backdrop (img/backdrop.webp, near-black, already blurred), fixed behind everything.
    - Glass: --glass fill, --glass-filter blur, --glass-border, --glass-shadow. The blur goes on
      the outermost surface only (list in app.css). Inside a panel, --well is a darker inset tile
      and --fill-* are lighter translucent steps.
@@ -36,7 +36,7 @@
   color-scheme: dark;
 
   /* ---------- greys: page, then four solid steps ---------- */
-  --bg: #1f1c19;
+  --bg: #0b0b0b;
   --surface-1: #1b1c20;     /* dialogs, menus, sticky table heads */
   --surface-2: #2a2b30;   /* popovers, inner wells */
   --surface-3: #36373d;     /* hover on surface-2, selected rows */
@@ -46,7 +46,7 @@
   --input-bg: rgb(8 9 12 / 0.36);   /* inputs are a shallow well in the surface they sit on */
   --overlay: rgb(0 0 0 / 0.48);
 
-  --well: rgb(8 9 12 / 0.40);       /* inset tiles inside a panel */
+  --well: rgb(6 7 9 / 0.46);       /* inset tiles inside a panel */
 
   /* translucent steps for things that sit on glass */
   --fill-1: rgb(255 255 255 / 0.05);
@@ -54,23 +54,24 @@
   --fill-3: rgb(255 255 255 / 0.18);
 
   /* ---------- glass ---------- */
-  --glass: rgb(17 19 24 / 0.62);   /* cards, sidebar, week strip, quick add */
-  --glass-bar: rgb(20 22 27 / 0.82);   /* bars and buttons that content scrolls under */
+  --glass: rgb(31 32 35 / 0.66);   /* cards, sidebar, week strip, quick add */
+  --glass-bar: rgb(24 25 28 / 0.86);   /* bars and buttons that content scrolls under */
   --glass-filter: blur(30px) saturate(160%);
-  --glass-border: rgb(255 255 255 / 0.07);
+  --glass-border: rgb(255 255 255 / 0.10);
   --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.10), 0 12px 32px -8px rgb(0 0 0 / 0.30);
   --glass-shadow-float: 0 2px 6px rgb(0 0 0 / 0.16), 0 16px 48px -8px rgb(0 0 0 / 0.44);
 
   /* Behind everything, fixed to the screen and stretched to fit it (it is a blur, so nothing in
      it can look distorted). --grad-page shows until it loads. */
   --backdrop: url("../img/backdrop.webp") center / 100% 100% no-repeat;
-  --grad-page: linear-gradient(180deg, #2b2723 0%, #1d1a17 100%);
+  --grad-page: linear-gradient(180deg, #121110 0%, #080808 100%);
 
   /* ---------- borders ---------- */
   --border-subtle: rgb(255 255 255 / 0.05);
   --border: rgb(255 255 255 / 0.08);
   --border-strong: rgb(255 255 255 / 0.12);
   --border-hover: rgb(255 255 255 / 0.24);
+  --border-input: rgb(255 255 255 / 0.36);   /* edge of a field or checkbox: 3:1 on the glass, so an empty one can be seen */
 
   /* ---------- text ---------- */
   --text-1: #f5f5f7;
@@ -161,6 +162,9 @@
   --radius-pill: 999px;     /* buttons and button groups */
   --control-h: 32px;
   --control-h-sm: 28px;
+  --tab-h: 36px;            /* tabs and the buttons inside a pill */
+  --seg-h: 26px;            /* the small switches inside a card */
+  --hit: 0px;               /* how far a small control's tap area reaches past its edge */
   --icon: 16px;
   --icon-stroke: 1.5px;
 
@@ -212,6 +216,7 @@
   --border: rgb(0 0 0 / 0.08);
   --border-strong: rgb(0 0 0 / 0.13);
   --border-hover: rgb(0 0 0 / 0.26);
+  --border-input: rgb(0 0 0 / 0.46);
   --text-1: #1c1c1e;
   --text-2: #4b4b50;
   --text-3: #5f5f65;
@@ -236,9 +241,10 @@
   --shadow-overlay: 0 2px 8px rgb(0 0 0 / 0.06), 0 24px 64px -8px rgb(0 0 0 / 0.24);
 }
 
-/* Touch screens get larger hit areas; the look stays the same. */
+/* Touch screens: every control is at least 44px for a finger (Fitts). Small ones stay small to
+   the eye and reach --hit past their edge instead. */
 @media (pointer: coarse) {
-  :root { --control-h: 36px; --control-h-sm: 32px; }
+  :root { --control-h: 44px; --control-h-sm: 36px; --tab-h: 44px; --seg-h: 36px; --hit: 5px; }
 }
 
 /* ---------- solid fallback: no blur support, or "reduce transparency" switched on ----------
