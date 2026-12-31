@@ -100,6 +100,25 @@ test('an edit made offline survives a second offline start and reaches the serve
   await until(async () => (await status()) === 'saved', 'the Saved label');
 });
 
+test('the engine of Ask starts with no connection once it has been used', opts, async () => {
+  // Starts it like js/tutor.js does. There is no model here, so the best it can say is that the
+  // model's file is not found: by then its script, WebAssembly and policy header all worked.
+  const start = () => page.evaluate(() => new Promise((resolve) => {
+    const w = new Worker('js/tutor-worker.js');
+    const end = (said) => { w.terminate(); resolve(said); };
+    w.onmessage = (e) => end(e.data.detail);
+    w.onerror = (e) => end('the worker did not start: ' + e.message);
+    w.postMessage({ do: 'load', setup: { system: '', tools: [] } });
+  }));
+  assert.match(await start(), /file or directory could not be found/);
+  const kept = await page.evaluate(async () => (await (await caches.open('pd-shell')).keys()).filter((r) => r.url.includes('/vendor/')).length);
+  assert.equal(kept, 3);
+  await ctx.setOffline(true);
+  const said = await start();
+  await ctx.setOffline(false);
+  assert.match(said, /file or directory could not be found/);
+});
+
 test('a server error at start changes nothing on the device', opts, async () => {
   const before = await local();
   await page.route('**/api/state', (r) => r.fulfill({ status: 502, body: 'Bad gateway' }));
