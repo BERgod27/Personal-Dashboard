@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,7 +35,9 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.selectAll
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,10 +70,12 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.relocation.bringIntoView
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -166,6 +171,33 @@ fun CardDialog(onClose: () -> Unit, maxWidth: Dp = 360.dp, closeOnTapOutside: Bo
     }
 }
 
+/** A dialog with a title and tiles that scroll, over a line at its [end] that stays. */
+@Composable
+fun TileDialog(title: String, about: String, onClose: () -> Unit, end: @Composable ColumnScope.() -> Unit, tiles: @Composable ColumnScope.() -> Unit) = CardDialog(onClose, maxWidth = 560.dp, closeOnTapOutside = false) {
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 24.dp), Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(horizontal = 8.dp), Arrangement.spacedBy(4.dp)) {
+            Text(title, Modifier.semantics { heading() }, style = Type.h20)
+            Text(about, color = Tokens.text2, style = Type.s13)
+        }
+        tiles()
+    }
+    HorizontalDivider(color = Tokens.border)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp), content = end)
+}
+
+@Composable
+fun Tile(title: String, about: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Tokens.well, Tokens.radiusSm).padding(16.dp), Arrangement.spacedBy(10.dp)) {
+        Text(title, Modifier.semantics { heading() }, style = Type.s14.semibold())
+        Text(about, color = Tokens.text2, style = Type.s13)
+        content()
+    }
+}
+
+/** How something went, in words; TalkBack reads it when it changes. */
+@Composable
+fun StatusText(text: String) { if (text.isNotEmpty()) Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = Tokens.text2, style = Type.s13) }
+
 /** Asks before something that can't be taken back. */
 @Composable
 fun ConfirmDialog(text: String, button: String, onConfirm: () -> Unit, onCancel: () -> Unit, cancel: String = "Cancel") {
@@ -213,6 +245,12 @@ fun OneLine(text: String, color: Color, style: TextStyle, modifier: Modifier = M
 
 @Composable
 fun MetaText(text: String) = Text(text, color = Tokens.text2, style = Type.s13.tabular())
+
+/** Words that go somewhere, or do something small. */
+@Composable
+fun TextLink(text: String, color: Color = Tokens.text2, onClick: () -> Unit) {
+    Box(Modifier.clip(Tokens.radiusXs).clickable(role = Role.Button, onClick = onClick).heightIn(min = TOUCH), contentAlignment = Alignment.Center) { Text(text, color = color, style = Type.s13) }
+}
 
 @Composable
 fun Dot(color: Color, size: Dp = 6.dp) = Box(Modifier.size(size).background(color, CircleShape))
@@ -405,7 +443,7 @@ fun BareInput(
     } else {
         BasicTextField(
             state, named, enabled, inputTransformation = input, textStyle = style, keyboardOptions = keyboard, onKeyboardAction = onAction,
-            lineLimits = if (lines == 1) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(lines, most),
+            lineLimits = if (lines == 1 && most == Int.MAX_VALUE) TextFieldLineLimits.SingleLine else TextFieldLineLimits.MultiLine(lines, most),
             interactionSource = touches, cursorBrush = cursor, decorator = decorator,
         )
     }

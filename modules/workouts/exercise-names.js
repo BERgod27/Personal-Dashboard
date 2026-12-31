@@ -107,6 +107,17 @@
     });
   });
 
+  // Where each name of the library is in it. Worked out once: every word of a message is looked up in hundreds of names.
+  var library = { list: null };
+  function index(list) {
+    if (library.list === list) return library;
+    library = { list: list, full: Object.create(null), loose: Object.create(null) };
+    list.forEach(function (x, i) {
+      [[library.full, key(x[0])], [library.loose, key(x[0], true)]].forEach(function (y) { if (!(y[1] in y[0])) y[0][y[1]] = i; });
+    });
+    return library;
+  }
+
   /*
    * The tracker's name for an exercise. used: names already in his history, which win.
    * list: the full library (WorkoutExercises.list). A name nobody knows is kept as he wrote it.
@@ -116,7 +127,10 @@
     if (!k) return null;
     for (i = 0; used && i < used.length && !name; i++) if (key(used[i]) === k) name = used[i];
     name = name || full[k] || loose[l];
-    for (i = 0; list && i < list.length && !name; i++) if (key(list[i][0]) === k || key(list[i][0], true) === l) name = list[i][0];
+    if (!name && list) {
+      var ix = index(list), at = Math.min(k in ix.full ? ix.full[k] : Infinity, l in ix.loose ? ix.loose[l] : Infinity);
+      if (at < Infinity) name = list[at][0];
+    }
     var known = !!name;
     if (!name) { name = String(text).trim().replace(/\s+/g, ' '); name = name.charAt(0).toUpperCase() + name.slice(1); }
     var row = (list || []).filter(function (x) { return x[0] === name; })[0];

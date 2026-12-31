@@ -1,6 +1,5 @@
 package com.bergod27.day
 
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -140,7 +139,7 @@ fun TodayPage(state: DashboardState, now: LocalDateTime, edit: Edit, openMeals: 
                 onOpen = { task -> editing = planner.tasks.find { it.id == task.id }?.let(::edited) },
             )
         }
-        Panel("Nutrição", meta = { TextLink("Abrir Refeições", openMeals) }) {
+        Panel("Nutrição", meta = { TextLink("Abrir Refeições", onClick = openMeals) }) {
             Nutrition(meals, day) { edit(MEALS) { it.addWater(day, meals.glass) } }
         }
         key(day) { DayNote(planner.note(day)) { note -> edit(PLANNER) { it.setNote(day, note) } } }
@@ -179,8 +178,6 @@ private fun DayHeader(day: LocalDate, today: LocalDate, show: (LocalDate) -> Uni
         StepButtons("day", day == today, { show(day.plusDays(it)) }) { show(today) }
     }
 }
-
-private val EASE_OUT = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 /** Monday to Sunday; the highlight slides to the chosen day. Dots are the day's first events. */
 @Composable
@@ -332,11 +329,6 @@ fun Checkbox(checked: Boolean, modifier: Modifier = Modifier) {
 }
 
 // ---------------------------------------------------------------- nutrition
-
-@Composable
-private fun TextLink(text: String, onClick: () -> Unit) {
-    Box(Modifier.clip(Tokens.radiusXs).clickable(role = Role.Button, onClick = onClick).heightIn(min = TOUCH), contentAlignment = Alignment.Center) { MetaText(text) }
-}
 
 /** Calories and macros against the goals, water with a one-tap glass, and the weight trend. */
 @Composable

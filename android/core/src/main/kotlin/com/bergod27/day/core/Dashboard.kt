@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -56,6 +57,8 @@ class DashboardState internal constructor(
     val notice: String? = null,
     /** The workout in progress. Only this phone knows it, until it is saved in the planner. */
     val workout: Draft? = null,
+    /** The chat with the tutor, the oldest message first. It stays on this phone too. */
+    val chat: List<Message> = emptyList(),
 ) {
     val signedIn: Boolean get() = session?.token != null
     val username: String? get() = session?.username
@@ -68,8 +71,8 @@ class DashboardState internal constructor(
     internal fun copy(
         opened: Boolean = this.opened, loaded: Boolean = this.loaded, session: Session? = this.session, docs: Map<String, Doc> = this.docs,
         uni: JsonObject? = this.uni, uniMissing: Boolean = this.uniMissing, sync: SyncStatus = this.sync, notice: String? = this.notice,
-        workout: Draft? = this.workout,
-    ) = DashboardState(opened, loaded, session, docs, uni, uniMissing, sync, notice, workout)
+        workout: Draft? = this.workout, chat: List<Message> = this.chat,
+    ) = DashboardState(opened, loaded, session, docs, uni, uniMissing, sync, notice, workout, chat)
 }
 
 /**
@@ -106,6 +109,7 @@ class Dashboard(
             docs = KEYS.mapNotNull { key -> readDoc(key)?.let { key to it } }.toMap(),
             uni = read(UNI),
             workout = read(WORKOUT)?.let(Draft::read),
+            chat = read(CHAT)?.objects("messages").orEmpty().map(::Message),
         )
         stored = read
         current.value = read
@@ -138,9 +142,10 @@ class Dashboard(
         return current.value.run { !unsent || !signedIn }
     }
 
-    /** Changes a document. [change] may run more than once, so it must only use what it is given. */
+    /** Changes a document of whoever is signed in. [change] may run more than once, so it must only use what it is given. */
     fun edit(key: String, change: (JsonObject) -> JsonObject) {
         current.update { s ->
+            if (s.session == null) return
             val doc = s.docs[key]
             val changed = Doc(change(doc?.value ?: EMPTY), doc?.server, doc?.version ?: 0, pending = true)
             s.copy(docs = s.docs + (key to changed), sync = SyncStatus.SAVING)
@@ -155,6 +160,11 @@ class Dashboard(
 
     fun keepWorkout(draft: Draft?) {
         current.update { it.copy(workout = draft) }
+        scope.launch { store() }
+    }
+
+    internal fun chat(change: (List<Message>) -> List<Message>) {
+        current.update { it.copy(chat = change(it.chat)) }
         scope.launch { store() }
     }
 
@@ -336,6 +346,7 @@ class Dashboard(
             for (key in KEYS) if (now.docs[key] !== stored.docs[key]) write(key, now.docs[key]?.let(::toJson))
             if (now.uni !== stored.uni) write(UNI, now.uni)
             if (now.workout !== stored.workout) write(WORKOUT, now.workout?.toJson())
+            if (now.chat !== stored.chat) write(CHAT, now.chat.ifEmpty { null }?.let { JsonObject(mapOf("messages" to JsonArray(it.map(Message::json)))) })
             stored = now
         }
     }
@@ -379,6 +390,7 @@ class Dashboard(
         const val SESSION = "session"
         const val UNI = "uni"
         const val WORKOUT = "workout"
+        const val CHAT = "chat"
         const val MAX_SAVES = 8
     }
 }

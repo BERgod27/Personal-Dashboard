@@ -14,6 +14,7 @@ data class DayEvent(
     val weekly: Boolean = false,
     val sample: Boolean = false,
     val source: String? = null,
+    internal val notes: String = "",
 )
 
 data class DayTask(
@@ -35,7 +36,7 @@ class Agenda(private val planner: Planner, private val meals: Meals, uni: JsonOb
 
     fun events(day: LocalDate): List<DayEvent> {
         val own = planner.events.filter { it.occursOn(day) }
-            .map { DayEvent(it.id, it.title, it.start, it.end, it.category, it.weekly, it.sample) }
+            .map { DayEvent(it.id, it.title, it.start, it.end, it.category, it.weekly, it.sample, notes = it.notes) }
         return (own + uniEvents(day) + planner.workouts(day) + meals.schedule(day)).sortedBy { it.start.orEmpty() }
     }
 

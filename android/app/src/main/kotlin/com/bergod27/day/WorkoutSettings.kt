@@ -93,15 +93,15 @@ private fun FilesCards(log: Workouts, planner: JsonObject, today: LocalDate, edi
                     "Workouts you already have are skipped, and weights in the other unit are converted.",
             )
             Buttons {
-                PillButton("Download CSV", { if (log.all.isEmpty()) toasts.show("Nothing logged yet") else saveCsv.launch("workouts-$today.csv") })
-                PillButton("Import CSV", { open.launch(ANY_FILE) })
+                PillButton("Download CSV", { if (log.all.isEmpty()) toasts.show("Nothing logged yet") else saveCsv.open("workouts-$today.csv", toasts::show) })
+                PillButton("Import CSV", { open.open(ANY_FILE, toasts::show) })
             }
         }
         SettingCard("Backup") {
             Note("Your workouts are saved with the rest of the dashboard. Export a file to back them up or move them to another device.")
             Buttons {
-                PillButton("Download file", { saveBackup.launch("workouts-$today.json") })
-                PillButton("Import file", { open.launch(ANY_FILE) })
+                PillButton("Download file", { saveBackup.open("workouts-$today.json", toasts::show) })
+                PillButton("Import file", { open.open(ANY_FILE, toasts::show) })
             }
             Note("Or copy and paste the backup as text:")
             TextInput(pasted, "Backup text", showLabel = false, placeholder = "Paste a backup or CSV here to import it", lines = 3, most = 6)

@@ -71,7 +71,7 @@
 
 Works from 375 px wide, with a bottom tab bar, and installs to the home screen.
 
-A native **Android app** (Kotlin, Jetpack Compose) has the same five pages, shares the account and works offline: [`android/`](android/README.md).
+A native **Android app** (Kotlin, Jetpack Compose) does all of this too, shares the account and works offline: [`android/`](android/README.md).
 
 ## Architecture
 
@@ -158,7 +158,7 @@ Without `DATABASE_URL` it uses a local SQLite file.
 cd server && npm test                                     # server: 57 tests
 node --test modules/news/test/*.test.mjs                  # news: 32 tests (from the repo root)
 cd modules/uni && python3 -m unittest discover -s tests   # uni sync: 8 tests
-cd android && ./gradlew :core:test :app:testDebugUnitTest # Android app: 63 tests (needs the Android SDK)
+cd android && ./gradlew :core:test :app:testDebugUnitTest # Android app: 81 tests (needs the Android SDK)
 ```
 
 ## Deploy

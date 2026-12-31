@@ -1,5 +1,6 @@
 package com.bergod27.day.core
 
+import java.time.Instant
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -45,6 +46,15 @@ class WebParityTest {
             }
             assertEquals(expected, agenda.tasks(day.day("date"), web.day("today")).map { it.copy(created = "") }, day.text("date"))
         }
+    }
+
+    @Test
+    fun `a backup of the planner is the same text, and reads back the same`() {
+        assertEquals(web.text("backup"), plannerBackup(docs.obj("planner")!!, Instant.parse("2026-10-05T13:50:00Z")))
+        assertEquals(web["blankPlanner"], blankPlanner())
+        assertEquals("9 events, 8 tasks, 1 note and 2 workouts", contents(docs.obj("planner")!!))
+        assertEquals("0 events, 0 tasks, 0 notes and 0 workouts", contents(blankPlanner()))
+        for (backup in web.objects("backups")) assertEquals(backup["planner"].takeIf { it != JsonNull }, readPlannerBackup(backup.text("text")!!), backup.text("text"))
     }
 
     @Test

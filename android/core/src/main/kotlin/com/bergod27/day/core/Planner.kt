@@ -124,17 +124,18 @@ fun newId(now: Instant = Instant.now()): String =
     now.toEpochMilli().toString(36) + (1..5).map { "0123456789abcdefghijklmnopqrstuvwxyz".random(Random) }.joinToString("")
 
 private val STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.ROOT).withZone(ZoneOffset.UTC)
-private fun stamp(now: Instant): JsonElement = JsonPrimitive(STAMP.format(now))
+internal fun stamp(now: Instant): JsonElement = JsonPrimitive(STAMP.format(now))
 
-fun JsonObject.add(item: QuickItem, id: String, now: Instant): JsonObject = if (item.isEvent) {
-    append(Kind.EVENT, id, mapOf(
-        "title" to json(item.title), "date" to json(item.date.toString()), "start" to json(item.start), "end" to json(item.end),
-        "category" to json(item.category.id), "weekly" to JsonPrimitive(item.weekly), "notes" to json(""),
-    ))
-} else {
-    append(Kind.TASK, id, mapOf("title" to json(item.title), "due" to json(item.date.toString())) + newTask(now) +
-        mapOf("category" to json(item.category.id), "notes" to json("")))
-}
+fun JsonObject.add(item: QuickItem, id: String, now: Instant): JsonObject =
+    if (item.isEvent) addEvent(id, item.title, item.date, item.start, item.end, item.category, item.weekly) else addTask(id, item.title, item.date, item.category, now)
+
+internal fun JsonObject.addEvent(id: String, title: String, date: LocalDate, start: String?, end: String?, category: Category, weekly: Boolean): JsonObject = append(Kind.EVENT, id, mapOf(
+    "title" to json(title), "date" to json("$date"), "start" to json(start), "end" to json(end),
+    "category" to json(category.id), "weekly" to JsonPrimitive(weekly), "notes" to json(""),
+))
+
+internal fun JsonObject.addTask(id: String, title: String, due: LocalDate?, category: Category, now: Instant): JsonObject =
+    append(Kind.TASK, id, mapOf("title" to json(title), "due" to json(due?.toString())) + newTask(now) + mapOf("category" to json(category.id), "notes" to json("")))
 
 /**
  * Saves the editor's fields over item [id], or as a new item when there is none. An event turned

@@ -22,14 +22,17 @@ java {
 dependencies {
     api(libs.coroutines.core)
     api(libs.serialization.json)
+    implementation(libs.rhino)
     testImplementation(kotlin("test"))
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-// The exercise library and the map of the world are the website's own files, so the app always has the same ones.
+// The exercise library, the map of the world and the tutor's checks are the website's own files, so the app always has the same ones.
 tasks.processResources {
-    from("../../modules/workouts") { include("exercises.js", "exercise-howto.js") }
+    from("../../modules/workouts") { include("exercises.js", "exercise-howto.js", "exercise-names.js") }
+    from("../../modules/meals") { include("food-names.js") }
     from("../../modules/news") { include("world.json") }
+    from("../../js") { include("tutor-actions.js") }
 }
 
 tasks.test {

@@ -9,6 +9,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import org.mozilla.javascript.ContextFactory
+import org.mozilla.javascript.json.JsonParser
 
 // The account's documents stay JSON trees instead of becoming classes: the web app may keep
 // fields in them that this app doesn't know, and saving must give every one of them back.
@@ -37,11 +39,25 @@ internal fun json(value: String?): JsonElement = if (value == null) JsonNull els
 /** 8 and not 8.0, like JavaScript writes it. */
 internal fun jsonNumber(value: Double): JsonElement = if (value % 1 == 0.0) JsonPrimitive(value.toLong()) else JsonPrimitive(value)
 
-private val PRETTY = Json { prettyPrint = true }
+private val PRETTY = Json { prettyPrint = true; prettyPrintIndent = "  " }
 internal fun JsonObject.toText(pretty: Boolean): String = if (pretty) PRETTY.encodeToString(JsonObject.serializer(), this) else toString()
 
 internal fun parseObject(text: String): JsonObject? = try {
     Json.parseToJsonElement(text) as? JsonObject
 } catch (e: SerializationException) {
     null
+}
+
+/**
+ * A backup that was pasted or read from a file. Read twice, because Kotlin's reader also takes words without quotes and
+ * line breaks inside a text: a copy like that was damaged on the way, and the website could not open what came of it.
+ */
+internal fun readBackup(text: String): JsonObject? {
+    val json = text.trim { it.isWhitespace() || it == '\uFEFF' }
+    return try {
+        ContextFactory().call { js -> JsonParser(js, js.initSafeStandardObjects()).parseValue(json) }
+        parseObject(json)
+    } catch (_: JsonParser.ParseException) {
+        null
+    }
 }

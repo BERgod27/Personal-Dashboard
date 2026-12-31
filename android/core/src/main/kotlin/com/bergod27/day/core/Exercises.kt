@@ -99,6 +99,9 @@ private fun Map<String, JsonElement>.rows(key: String): List<List<String>> = get
 
 internal fun resource(name: String): String = Exercises::class.java.getResource(name)!!.readText()
 
+/** The library as the website has it: a name, muscle, equipment, helpers and id for each. */
+internal fun exerciseRows(): JsonElement = script("/exercises.js").getValue("list")
+
 /** The data in one of the website's scripts: "window.Name = {…};" under a comment. */
 private fun script(name: String) = resource(name).let { parseObject(it.substring(it.indexOf("= {") + 2, it.lastIndexOf('}') + 1))!! }
 

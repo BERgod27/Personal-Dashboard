@@ -1,6 +1,7 @@
 package com.bergod27.day
 
 import android.os.Build
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -126,6 +127,9 @@ val Category.color: Color
         Category.MEAL -> Color(0xFFD9B58A)
         Category.PERSONAL -> Color(0xFFB79AC4)
     }
+
+/** How things come to rest, --ease-out of css/tokens.css. */
+val EASE_OUT = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 /** Text styles, by their size on the web. Large sizes are set tighter, as in css/app.css. */
 object Type {

@@ -23,8 +23,8 @@ android {
         applicationId = "com.bergod27.day"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         buildConfigField("String", "SERVER", "\"$server\"")
         manifestPlaceholders["cleartext"] = server.startsWith("http://")   // only for that local server
     }
@@ -38,11 +38,15 @@ android {
         }
     }
 
+    // The tutor's engine is C++, 23 MB for each kind of processor: a release is for phones, unless it is tried in an emulator.
     buildTypes {
+        debug { ndk { abiFilters += listOf("arm64-v8a", "x86_64") } }
         release {
+            //noinspection ChromeOsAbiSupport
+            ndk { abiFilters += providers.gradleProperty("abi").getOrElse("arm64-v8a") }
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "rules.pro")
             signingConfig = signingConfigs.getByName(if (hasKey) "release" else "debug")
         }
     }
@@ -81,6 +85,7 @@ dependencies {
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.coroutines.android)
+    implementation(libs.litertlm)
 
     testImplementation(testFixtures(project(":core")))
     testImplementation(platform(libs.compose.bom))
