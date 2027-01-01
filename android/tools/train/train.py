@@ -12,14 +12,17 @@ import random
 import time
 
 import torch
+from huggingface_hub import hf_hub_download
 from peft import LoraConfig, get_peft_model, get_peft_model_state_dict, set_peft_model_state_dict
 from safetensors.torch import save_file
 from transformers import AutoTokenizer, Gemma4ForConditionalGeneration
 
+import phone
 import score
 
-# Google's weights that were trained to be rounded to 4 bits. So is the file for the phone.
+# Where the structure and the tokenizer come from. The weights are those of the file that the app pins in LocalModel.kt.
 MODEL, REVISION = 'google/gemma-4-E2B-it-qat-q4_0-unquantized', 'main'
+PHONE = ('litert-community/gemma-4-E2B-it-litert-lm', 'gemma-4-E2B-it.litertlm', 'c6a1202a829ddd234650c1adaebfa7215c935c8b')
 HERE = pathlib.Path(__file__).parent
 TARGETS = r'.*language_model\.layers\.\d+\.(self_attn\.(q|k|v|o)_proj|mlp\.(gate|up|down)_proj)'
 
@@ -47,6 +50,7 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument('--out', type=pathlib.Path, required=True)
     a.add_argument('--model', default=MODEL)
+    a.add_argument('--phone', help="the app's model file, when it is here already")
     a.add_argument('--epochs', type=float, default=2)
     a.add_argument('--rank', type=int, default=8)
     a.add_argument('--rate', type=float, default=1e-4)
@@ -62,6 +66,7 @@ def main():
 
     began = time.time()
     model = load(a.model, device)
+    phone.put_in(model, a.phone or hf_hub_download(PHONE[0], PHONE[1], revision=PHONE[2]))
     half = Half(model, device)
     model = get_peft_model(model, LoraConfig(r=a.rank, lora_alpha=2 * a.rank, lora_dropout=0.05, target_modules=TARGETS), autocast_adapter_dtype=True)
     lora = [p for p in model.parameters() if p.requires_grad]
