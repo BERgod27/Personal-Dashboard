@@ -136,7 +136,7 @@ fun TutorScreen(tutor: Tutor, chat: List<Message>, typed: TextFieldState, onClos
         ) {
             Column(Modifier.weight(1f), Arrangement.spacedBy(1.dp)) {
                 Text("Tutor", Modifier.semantics { heading() }, style = Type.h16)
-                OneLine("Fills in your dashboard, on this phone", Tokens.text3, Type.s12)
+                OneLine("Your assistant, on this phone", Tokens.text3, Type.s12)
             }
             IconButton(Icon.NEW_CHAT, "New chat", { tutor.newChat(); if (here != null) box.requestFocus() })
             IconButton(Icon.CLEAR, "Close", onClose)
@@ -169,7 +169,7 @@ private fun Composer(typed: TextFieldState, busy: Boolean, modifier: Modifier, o
         Arrangement.spacedBy(8.dp), Alignment.Bottom,
     ) {
         BareInput(
-            typed, "Your message", modifier.weight(1f), "Say what you did or ate", most = 6,
+            typed, "Your message", modifier.weight(1f), "Say or ask anything", most = 6,
             keyboard = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Send), onAction = { onSend() },
             touches = touches, inner = Modifier.heightIn(min = TOUCH).padding(vertical = 11.dp), input = InputTransformation.maxLengthTrim(Tutor.MAX_CHARS),
         )
@@ -189,8 +189,8 @@ private fun Composer(typed: TextFieldState, busy: Boolean, modifier: Modifier, o
 private fun Examples(tutor: Tutor, here: ModelState.Here?, onTry: (String) -> Unit) {
     var removing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
-        Text("Say it, and it gets filled in", style = Type.s14.medium())
-        Text("Meals, water, weight, workouts, tasks and events, in English or Portuguese. If something is wrong, say so: “no, it was 300 g”.", color = Tokens.text2, style = Type.s13)
+        Text("Tell me, or ask me", style = Type.s14.medium())
+        Text("I fill in your meals, water, weight, workouts, tasks and events, and move, change or delete what is there. Everything has an Undo. I also answer questions about your day, in English or Portuguese. I am a small model, so check what matters.", color = Tokens.text2, style = Type.s13)
         Text("Examples", Modifier.padding(top = 16.dp), color = Tokens.text3, style = Type.s12)
         Rows(Tutor.EXAMPLES) { example ->
             // Into the box, not sent: these would be saved as real entries. Before the download they only show what it can do.
@@ -260,11 +260,12 @@ private fun Typed(text: String) = Box(Modifier.fillMaxWidth().padding(start = 48
 @Composable
 private fun Answer(message: Message, tutor: Tutor, onOpen: (String) -> Unit, modifier: Modifier) = Column(modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
     val (waiting, done) = message.entries.partition { it.hold != null }
+    if (message.entries.isNotEmpty()) message.said?.let { Text(it) }
     if (done.isNotEmpty()) {
         Label(message.label)
         Rows(done) { entry ->
             val line = tutor.describe(entry)
-            val button = if (!entry.takenBack) "Undo" else if (entry.isDone) "Tick off" else if (entry.isMove) "Move again" else "Add back"
+            val button = if (!entry.takenBack) "Undo" else if (entry.isDone) "Tick off" else if (entry.isMove) "Move again" else if (entry.isChange) "Change again" else if (entry.isDelete) "Delete again" else "Add back"
             EntryRow(line.title, if (entry.takenBack) "Taken back" else line.detail, crossed = entry.takenBack) {
                 PillButton(button, { tutor.toggle(entry) }, small = true, label = "$button ${line.title}")
             }
@@ -274,7 +275,7 @@ private fun Answer(message: Message, tutor: Tutor, onOpen: (String) -> Unit, mod
         Label(entry.hold.orEmpty(), Modifier.padding(top = if (i > 0 || done.isNotEmpty()) 8.dp else 0.dp))
         Waiting(entry, tutor.describe(entry), tutor, onOpen)
     }
-    message.said?.let { Text(it) }
+    if (message.entries.isEmpty()) message.said?.let { Text(it) }
     message.detail?.let { Disclosure("Details") { SelectionContainer { Text(it, color = Tokens.text3, style = Type.s12) } } }
     message.found?.let { Found(it, onOpen) }
 }
@@ -282,7 +283,7 @@ private fun Answer(message: Message, tutor: Tutor, onOpen: (String) -> Unit, mod
 /** Not saved yet: one row to confirm, one for each food it could be, or one with the number that is missing. */
 @Composable
 private fun Waiting(entry: Entry, line: Line, tutor: Tutor, onOpen: (String) -> Unit) {
-    val add = if (entry.isMove) "Move" else "Add"
+    val add = if (entry.isCopy) "Copy" else if (entry.isMove) "Move" else if (entry.isChange) "Change" else if (entry.isDelete) "Delete" else if (entry.isDone) "Tick off" else "Add"
     @Composable fun Add(name: String, onClick: () -> Unit) = PillButton(add, onClick, small = true, label = "$add $name")
     val options = entry.options
     val unit = entry.need

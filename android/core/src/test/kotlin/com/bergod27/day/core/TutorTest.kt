@@ -53,6 +53,12 @@ class TutorTest {
         val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
         var fails: String? = null
         var hangs = false
+
+        /** Its answers in the steps of js/tutor-assistant.js: what the message wants, the changes, and its words for [told]. */
+        var wants = ""
+        var changes = emptyList<ToolCall>()
+        var words: String? = null
+        var told = ""
         override val size = 0L
         override val state = MutableStateFlow<ModelState>(ModelState.Here(ready = true))
         override fun look() {}
@@ -61,6 +67,12 @@ class TutorTest {
         override fun remove() {}
         override fun warmUp(setup: ModelSetup) {}
         override suspend fun ask(setup: ModelSetup, text: String): ModelAnswer {
+            // Only what the website asks its model is in there. Everything is something new, and it has no words of its own.
+            if (setup.tools.none { "log_food" in it }) return when {
+                setup.tools.isNotEmpty() -> ModelAnswer(changes, "")
+                "[Dashboard]" in text -> { told = text; fails?.let { throw ModelStopped(it) }; ModelAnswer(emptyList(), words.orEmpty()) }
+                else -> ModelAnswer(emptyList(), wants)
+            }
             asked += text
             fails?.let { throw ModelStopped(it) }
             if (hangs) awaitCancellation()
@@ -193,6 +205,80 @@ class TutorTest {
             now = LocalDateTime.parse(run.text("at")!!).atZone(ZoneId.systemDefault()).toInstant()
             assertEquals(full(run.obj("found")!!), full(data.answer(run.obj("asked")!!).json), "${run["at"]} ${run["asked"]}")
         }
+    }
+
+    private fun day(date: String) = Slot.entries.flatMap { Meals(dashboard.state.value.meals).eaten(LocalDate.parse(date), it) }.map { it.id to it.grams }
+    private fun assistant(wants: String, words: String? = null, vararg changes: Pair<String, Map<String, Any?>>) {
+        model.wants = wants; model.words = words; model.changes = changes.map { (name, arguments) -> ToolCall(name, arguments) }
+    }
+    private val answer get() = dashboard.state.value.chat.last()
+
+    @Test
+    fun `moves, changes and deletes what is there, says so, and takes it all back`() {
+        start("2027-02-16T14:05", docs.obj("planner")!!, docs.obj("meals")!!)
+        val before = dashboard.state.value.run { meals to planner }
+        val today = day("2027-02-16")
+        val yesterday = day("2027-02-15")
+        assertEquals(true, today.isNotEmpty())
+        fun undo() {
+            assistant("UNDO", "Desfiz isso.")
+            say("volta atrás")
+            assertEquals("Desfiz isso.", answer.said)
+        }
+
+        assistant("EDIT", "I moved it all.", "move" to mapOf("what" to "food", "from" to "today", "to" to "30"))
+        say("What i eat today transfer to day 15")
+        assertEquals("I moved it all.", answer.said)
+        assertEquals("Moved", answer.label)
+        assertEquals(emptyList(), day("2027-02-16"))
+        assertEquals((yesterday + today).toSet(), day("2027-02-15").toSet())
+        undo()
+        assertEquals(today.toSet(), day("2027-02-16").toSet())
+        assertEquals(yesterday, day("2027-02-15"))
+
+        val eaten = Slot.entries.firstNotNullOf { Meals(dashboard.state.value.meals).eaten(LocalDate.of(2027, 2, 16), it).firstOrNull() }
+        assistant("EDIT", "Mudei.", "change" to mapOf("id" to "f1", "amount" to 77.0))
+        say("${eaten.name} foram 77 g")
+        assertEquals("Changed", answer.label)
+        assertEquals("From ${eaten.grams} to 77 g", tutor.describe(answer.entries.single()).detail)
+        val now = Slot.entries.firstNotNullOf { slot -> Meals(dashboard.state.value.meals).eaten(LocalDate.of(2027, 2, 16), slot).find { it.id == eaten.id } }
+        assertEquals("77 g", now.grams)
+        assertEquals(eaten.macros.kcal * 77 / eaten.json.number("grams")!!, now.macros.kcal, 0.1)
+        undo()
+
+        assistant("EDIT", "Apaguei.", "delete" to mapOf("what" to "food", "day" to "today"), "delete" to mapOf("what" to "water"), "delete" to mapOf("what" to "t1"), "delete" to mapOf("what" to "w1"), "delete" to mapOf("what" to "p1"))
+        say("apaga a comida, a água, a tarefa ${Planner(dashboard.state.value.planner).tasks.first { !it.done }.title}, o treino e o peso")
+        assertEquals("Deleted", answer.label)
+        assertEquals(emptyList(), day("2027-02-16"))
+        assertEquals(0.0, Meals(dashboard.state.value.meals).water(LocalDate.of(2027, 2, 16)))
+        undo()
+        assertEquals(today.toSet(), day("2027-02-16").toSet())
+        fun JsonObject.sorted(): String = entries.sortedBy { it.key }.joinToString { (key, value) -> key + ((value as? JsonObject)?.sorted() ?: (value as? JsonArray)?.map { "$it" }?.sorted() ?: value) }
+        assertEquals(before.second.sorted(), dashboard.state.value.planner.sorted())
+        assertEquals(before.first.obj("body")!!.sorted(), dashboard.state.value.meals.obj("body")!!.sorted())
+    }
+
+    @Test
+    fun `answers in its own words, with the data in front of it, and changes nothing`() {
+        start("2027-02-16T14:05", docs.obj("planner")!!, docs.obj("meals")!!)
+        val before = dashboard.state.value.run { meals to planner }
+        assistant("ASK", "Já registei uma pizza. Faltam-te 40 g de proteína.")
+        say("quanta proteína me falta")
+        assertEquals("Faltam-te 40 g de proteína.", answer.said)
+        assertEquals(true, "Tuesday 16 February 2027, 14:05" in model.told && "Food today:" in model.told && "European Portuguese" in model.told)
+        assistant("EDIT", "De que alimento falas?")
+        say("muda aquilo")
+        assertEquals("De que alimento falas?", answer.said)
+        assertEquals(before, dashboard.state.value.run { meals to planner })
+
+        // Saved first, then said: when it finds no words, the entry is there all the same.
+        assistant("NEW")
+        model.fails = "no words"
+        assistant("EDIT", null, "delete" to mapOf("what" to "food"))
+        say("apaga a comida de hoje")
+        assertEquals(emptyList(), day("2027-02-16"))
+        assertEquals(null, answer.said)
+        assertEquals(true, answer.entries.all { it.saved })
     }
 
     @Test

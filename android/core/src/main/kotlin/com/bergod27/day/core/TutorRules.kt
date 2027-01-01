@@ -1,5 +1,6 @@
 package com.bergod27.day.core
 
+import java.time.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -56,7 +57,14 @@ internal class TutorRules {
     }
     private var foods: JsonElement? = null
 
-    val setup: ModelSetup = call("setup", exerciseRows()).let { it as JsonObject }.let { ModelSetup(it.text("system")!!, it.objects("tools").map(JsonObject::toString)) }
+    private val setups = call("setup", exerciseRows()) as JsonObject
+    private fun setup(step: String) = setups.obj(step)!!.let { ModelSetup(it.text("system")!!, it.objects("tools").map(JsonObject::toString)) }
+
+    /** What the model is told for something new, for [sort], [edit] and [talk]: see js/tutor-assistant.js. */
+    val log: ModelSetup = setup("log")
+    val sort: ModelSetup = setup("sort")
+    val edit: ModelSetup = setup("edit")
+    val talk: ModelSetup = setup("talk")
 
     /** A script runs on one thread at a time. */
     @Synchronized private fun call(name: String, given: JsonElement): JsonElement =
@@ -70,7 +78,7 @@ internal class TutorRules {
 
     /** [before]: the message this one goes on from, which the model saw too. */
     fun plan(calls: List<ToolCall>, wrote: String, text: String, context: JsonObject, before: JsonObject?): Plan = Plan(call("plan", JsonObject(mapOf(
-        "calls" to JsonArray(calls.map { JsonObject(mapOf("name" to json(it.name), "arguments" to toJson(it.arguments))) }),
+        "calls" to toJson(calls),
         "said" to json(wrote), "text" to json(text), "env" to context, "before" to (before ?: JsonNull),
     ))) as JsonObject)
 
@@ -78,11 +86,41 @@ internal class TutorRules {
     fun follow(text: String, past: List<JsonObject>, context: JsonObject): Follow? =
         (call("follow", JsonObject(mapOf("text" to json(text), "past" to JsonArray(past), "env" to context))) as? JsonObject)?.let(::Follow)
 
+    /** A message with all that the steps of js/tutor-assistant.js look at. [chat]: who said what before it. */
+    class Asked(val text: String, chat: List<Pair<String, String>>, board: JsonObject, context: JsonObject) {
+        internal val json = JsonObject(mapOf(
+            "text" to json(text), "board" to board, "env" to context,
+            "chat" to JsonArray(chat.map { (who, said) -> JsonObject(mapOf("who" to json(who), "text" to json(said))) }),
+        ))
+    }
+    private fun text(name: String, asked: Asked, vararg more: Pair<String, JsonElement>) = (call(name, asked.json.with(*more)) as JsonPrimitive).content
+
+    /** The days that a message names. */
+    fun days(text: String, today: LocalDate): List<LocalDate> =
+        (call("days", JsonObject(mapOf("text" to json(text), "today" to json("$today")))) as JsonArray).mapNotNull { parseDate(it.jsonPrimitive.content) }
+
+    fun sortText(asked: Asked): String = text("sortText", asked)
+
+    /** "new", "edit", "undo", "ask" or "chat", from the word that the model wrote. */
+    fun sorted(asked: Asked, word: String): String = text("sorted", asked, "word" to json(word))
+
+    fun editText(asked: Asked): String = text("editText", asked)
+    fun edits(asked: Asked, calls: List<ToolCall>): List<Entry> = (call("edits", asked.json.with("calls" to toJson(calls))) as JsonArray).map { Entry(it as JsonObject) }
+
+    /** [done], [waiting]: what was just saved, and what still needs a tap, in words. [note]: why nothing was done. */
+    fun talkText(asked: Asked, kind: String, done: List<String>, waiting: List<String>, note: String): String =
+        text("talkText", asked, "kind" to json(kind), "done" to toJson(done as Any), "waiting" to toJson(waiting as Any), "note" to json(note))
+
+    /** The model's own words as they may be shown; empty when they can't be. */
+    fun spoken(said: String, did: Boolean): String = (call("spoken", JsonObject(mapOf("said" to json(said), "did" to JsonPrimitive(did)))) as JsonPrimitive).content
+
+    private fun toJson(calls: List<ToolCall>) = JsonArray(calls.map { JsonObject(mapOf("name" to json(it.name), "arguments" to toJson(it.arguments))) })
+
     /** What a message that makes no sense alone may take from the [last] one; null when it can't be about that. */
     fun goOn(text: String, last: JsonObject): JsonObject? = call("goOn", JsonObject(mapOf("text" to json(text), "last" to last))) as? JsonObject
 
     private companion object {
-        val FILES = listOf("/food-names.js", "/exercise-names.js", "/tutor-actions.js", "/tutor.js")
+        val FILES = listOf("/food-names.js", "/exercise-names.js", "/tutor-actions.js", "/tutor-assistant.js", "/tutor.js")
     }
 }
 

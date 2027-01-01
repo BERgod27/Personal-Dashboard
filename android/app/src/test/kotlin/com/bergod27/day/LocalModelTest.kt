@@ -93,7 +93,7 @@ class LocalModelTest {
     private inner class Running(override val onGraphics: Boolean) : RunningModel {
         private val name = if (onGraphics) "graphics" else "processor"
         init { log += "$name starts" }
-        override fun ask(text: String): ModelAnswer { log += "$name: $text"; return if (onGraphics) this@LocalModelTest.onGraphics(text) else water }
+        override fun ask(setup: ModelSetup, text: String): ModelAnswer { log += "$name: $text"; return if (onGraphics) this@LocalModelTest.onGraphics(text) else water }
         override fun stop() { log += "$name stops" }
         override fun close() { log += "$name closes" }
     }

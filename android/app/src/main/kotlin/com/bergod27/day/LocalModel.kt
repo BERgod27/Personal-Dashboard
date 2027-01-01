@@ -215,8 +215,8 @@ class LocalModel(
 
     override fun warmUp(setup: ModelSetup) {
         scope.launch(thread) {
-            // When it can't start, that is told to whoever sends a message.
-            try { running(setup) } catch (_: ModelStopped) { }
+            // When it can't, that is told to whoever sends a message.
+            try { running(setup).prepare(setup) } catch (_: Exception) { }
         }
     }
 
@@ -224,13 +224,15 @@ class LocalModel(
         val answer = scope.async(thread) {
             val model = running(setup)
             try {
-                timed(model, text)
+                timed(model, setup, text)
             } catch (e: Exception) {
                 ensureActive()   // it was stopped
                 letGo()
                 if (!model.onGraphics) throw ModelStopped(e.message ?: "$e")
                 graphicsFailed = true
-                timed(running(setup), text)
+                // Once can be bad luck. Twice, and the processor does the work from now on.
+                notes.edit { if (notes.getBoolean(STUMBLED, false)) putBoolean(FAILED, true) else putBoolean(STUMBLED, true) }
+                timed(running(setup), setup, text)
             }
         }
         try {
@@ -242,10 +244,16 @@ class LocalModel(
         }
     }
 
-    private fun timed(model: RunningModel, text: String): ModelAnswer {
+    private var took = 0.seconds
+    private var ended: TimeSource.Monotonic.ValueTimeMark? = null
+
+    /** An answer takes a few steps, one right after the other: they count as one. */
+    private fun timed(model: RunningModel, setup: ModelSetup, text: String): ModelAnswer {
         val from = TimeSource.Monotonic.markNow()
-        val answer = model.ask(text)
-        val seconds = "%.1f".format(Locale.ROOT, from.elapsedNow() / 1.seconds)
+        val answer = model.ask(setup, text)
+        took = from.elapsedNow() + if (ended?.let { from - it < 1.seconds } == true) took else 0.seconds
+        ended = TimeSource.Monotonic.markNow()
+        val seconds = "%.1f".format(Locale.ROOT, took / 1.seconds)
         change { copy(about = "last answer in $seconds s on the ${if (model.onGraphics) "graphics chip" else "processor"}") }
         return answer
     }
@@ -301,7 +309,7 @@ class LocalModel(
             if (!tried) notes.edit(commit = true) { putLong(SINCE, System.currentTimeMillis()) }   // written before the driver can do harm
             val model = try { start(file, cache, true, setup) } catch (_: Exception) { null }
             if (model != null) {
-                if (works || try { model.ask(TRIAL).picked(TRIAL_ACTION) } catch (_: Exception) { false }) {
+                if (works || try { model.ask(setup, TRIAL).picked(TRIAL_ACTION) } catch (_: Exception) { false }) {
                     if (!works) notes.edit { putBoolean(WORKS, true) }
                     return model
                 }
@@ -325,6 +333,7 @@ class LocalModel(
         const val SINCE = "since"
         const val WORKS = "works"
         const val FAILED = "failed"
+        const val STUMBLED = "stumbled"
         const val TRIAL = "bebi 2 copos de água"
         const val TRIAL_ACTION = "log_water"
     }
