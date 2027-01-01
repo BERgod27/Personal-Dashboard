@@ -15,11 +15,14 @@ import com.bergod27.day.core.ModelSetup
 import com.bergod27.day.core.ModelState
 import com.bergod27.day.core.ModelStopped
 import com.bergod27.day.core.ToolCall
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.zip.GZIPOutputStream
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -97,7 +100,7 @@ class LocalModelTest {
         override fun stop() { log += "$name stops" }
         override fun close() { log += "$name closes" }
     }
-    private fun model(scope: CoroutineScope = this.scope) = LocalModel(context, scope, file) { _, _, onGraphics, _ -> Running(onGraphics) }
+    private fun model(scope: CoroutineScope = this.scope, lesson: Lesson? = null) = LocalModel(context, scope, file, lesson) { _, _, onGraphics, _ -> Running(onGraphics) }
 
     @Before
     fun phone() {
@@ -185,6 +188,42 @@ class LocalModelTest {
         model.cancelDownload()
         assertEquals(ModelState.Missing(metered = true), model.until<ModelState.Missing>())
         assertEquals(null, Downloads.asked)
+    }
+
+    /** As tools/train/graft.py writes one. */
+    private fun lesson(id: String, header: String, graph: ByteArray, numbers: ByteArray): Lesson {
+        val zipped = ByteArrayOutputStream()
+        DataOutputStream(GZIPOutputStream(zipped)).use { out ->
+            out.writeInt(header.length); out.writeBytes(header)
+            out.writeLong(5_120); out.writeInt(graph.size); out.write(graph)
+            out.writeInt(numbers.size)
+            for (b in 0..3) for (i in numbers.indices step 4) out.write(numbers[i + b].toInt())
+        }
+        val all = ByteArrayOutputStream().also { DataOutputStream(it).apply { writeBytes(id); writeLong(5_120L + graph.size + numbers.size); write(zipped.toByteArray()) } }.toByteArray()
+        return Lesson { all.inputStream() }
+    }
+
+    @Test
+    fun `learns the lesson of this app, and the one of the next`() {
+        val (graph, numbers) = ByteArray(70_001) { (it * 7).toByte() } to ByteArray(100_000) { (it * 3 / 2).toByte() }
+        fun expect(header: String, graph: ByteArray, numbers: ByteArray) = header.toByteArray() + bytes.drop(header.length) + ByteArray(120) + graph + numbers
+        folder.mkdirs()
+        here.writeBytes(bytes)
+        model(lesson = lesson("lesson-1", "one", graph, numbers)).run { look(); until<ModelState.Here>() }
+        assertEquals(listOf("${file.sha256.take(8)}-lesson-1.litertlm"), folder.list()!!.toList())
+        assertTrue(folder.listFiles()!!.single().readBytes().contentEquals(expect("one", graph, numbers)))
+
+        val next = lesson("lesson-2", "two", numbers, graph.copyOf(4_000))
+        model(lesson = next).run { look(); until<ModelState.Here>(); assertTrue(say("one").picked("log_water")) }
+        assertEquals(listOf("${file.sha256.take(8)}-lesson-2.litertlm"), folder.list()!!.toList())
+        assertTrue(folder.listFiles()!!.single().readBytes().contentEquals(expect("two", numbers, graph.copyOf(4_000))))
+
+        // Without room for it, the model still works as it came.
+        folder.listFiles()!!.single().delete()
+        here.writeBytes(bytes)
+        Storage.free = 1_000
+        model(lesson = next).run { look(); until<ModelState.Here>(); assertTrue(say("two").picked("log_water")) }
+        assertTrue(here.readBytes().contentEquals(bytes))
     }
 
     // ---------------------------------------------------------------- running it
