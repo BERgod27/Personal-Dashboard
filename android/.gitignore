@@ -10,3 +10,6 @@ release.properties
 *.p12
 *.jks
 *.keystore
+
+# What the tutor's model learned (tools/train): 34 MB, kept beside the signing key.
+tutor-lesson.bin

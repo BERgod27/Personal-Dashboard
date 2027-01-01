@@ -59,6 +59,7 @@ class LocalModel(
     private val context: Context,
     private val scope: CoroutineScope,
     private val file: ModelFile = GEMMA_4_E2B,
+    private val lesson: Lesson? = Lesson.of(context),
     private val start: (file: File, cache: File, onGraphics: Boolean, setup: ModelSetup) -> RunningModel = ::Gemma,
 ) : TutorModel {
     private val shown = MutableStateFlow<ModelState>(ModelState.Unknown)
@@ -74,8 +75,12 @@ class LocalModel(
     private val network = context.getSystemService(ConnectivityManager::class.java)
     private val folder: File? get() = context.getExternalFilesDir(FOLDER)   // the download manager can only write here
     private val cache = File(context.cacheDir, FOLDER)
-    private val here = "${file.sha256.take(8)}.litertlm"
-    private val part = "$here.part"
+    private val name = file.sha256.take(8)
+    private val part = "$name.litertlm.part"
+    private val taught = lesson?.let { "$name-${it.id}.litertlm" }
+
+    /** The model's file, once it is here. */
+    @Volatile private var here: File? = null
     private var following: Job? = null
 
     override fun look() {
@@ -83,7 +88,7 @@ class LocalModel(
             val now = shown.value
             if (now is ModelState.Here || following?.isActive == true) return@launch
             when {
-                folder?.let { File(it, here).length() } == file.size -> shown.value = ModelState.Here()
+                arrived() != null -> teach()
                 download() != null -> follow()
                 else -> missing((now as? ModelState.Missing)?.trouble)
             }
@@ -126,6 +131,25 @@ class LocalModel(
             cache.deleteRecursively()
             missing()
         }
+    }
+
+    /** What came from the network, whatever it has been taught since. */
+    private fun arrived() = folder?.listFiles()?.firstOrNull { it.name.startsWith(name) && it.name.endsWith(".litertlm") && it.length() >= file.size }
+
+    /** Lets the model learn what this app has for it. When that fails, it goes on as it was. */
+    private fun teach() {
+        val now = arrived() ?: return missing()
+        here = now
+        if (lesson != null && !(now.name == taught && now.length() == lesson.size) && freeIn(now.parentFile!!) > lesson.size - now.length()) {
+            shown.value = ModelState.Checking
+            val to = File(now.parentFile, taught!!)
+            cache.deleteRecursively()   // that was worked out from the file as it was
+            try {
+                lesson.teach(now, file.size)
+                if (now.renameTo(to)) here = to
+            } catch (_: IOException) { }   // no space: the header still is the old one
+        }
+        shown.value = ModelState.Here()
     }
 
     private class Download(val id: Long, val status: Int, val reason: Int, val have: Long)
@@ -183,9 +207,9 @@ class LocalModel(
     private suspend fun check(download: Long) {
         shown.value = ModelState.Checking
         val arrived = File(folder, part)
-        val whole = try { arrived.length() == file.size && sha256(arrived) == file.sha256 && arrived.renameTo(File(folder, here)) } catch (_: IOException) { false }
+        val whole = try { arrived.length() == file.size && sha256(arrived) == file.sha256 && arrived.renameTo(File(folder, "$name.litertlm")) } catch (_: IOException) { false }
         downloads.remove(download)   // deletes the file as well, if it still has the name that Android gave it
-        if (whole) shown.value = ModelState.Here() else missing("The file arrived damaged.")
+        if (whole) teach() else missing("The file arrived damaged.")
     }
 
     private suspend fun sha256(file: File): String {
@@ -265,7 +289,7 @@ class LocalModel(
         if (shown.value !is ModelState.Here) throw ModelStopped("The model is not on this phone.")
         change { copy(starting = true) }
         try {
-            return begin(File(folder, here), setup).also { running = it; change { copy(starting = false, ready = true) } }
+            return begin(here!!, setup).also { running = it; change { copy(starting = false, ready = true) } }
         } catch (e: Throwable) {   // a library that can't be loaded is an Error
             letGo()
             throw ModelStopped(e.message ?: "$e")
