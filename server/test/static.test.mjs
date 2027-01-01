@@ -2,6 +2,8 @@
 // Windows too, where a file answers to more than one spelling of its name.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { join, sep } from 'node:path';
 import { staticPath } from '../static.mjs';
 
@@ -44,4 +46,23 @@ test('another spelling of a protected name is refused as well', () => {
     '/%C5%BFerver/db.mjs',                                             // "ſerver": a letter that upper-cases to S
     '/js/online.js%00.png',
   ]) assert.equal(staticPath(ROOT, p), null, p);
+});
+
+// sw.js installs only if every file on its list is fetched: one wrong name and the app never
+// works offline, with nothing on screen to say so.
+test('every file the service worker keeps offline exists and is served', () => {
+  const web = fileURLToPath(new URL('../..', import.meta.url));
+  const sw = readFileSync(join(web, 'sw.js'), 'utf8');
+  const files = sw.slice(sw.indexOf('var FILES = ['), sw.indexOf('];')).match(/'\/[^']+'/g).map((f) => f.slice(1, -1));
+  assert.ok(files.length > 20, 'the list was not found in sw.js');
+  for (const f of files) {
+    const full = staticPath(web, f);
+    assert.ok(full && existsSync(full), f);
+  }
+  // And none the app can load is missing from it: a file added later would only fail offline.
+  // Left out: the sign-in page's script, sample data and what the modules' own pages keep.
+  const found = ['css', 'fonts', 'img', 'js', 'modules'].flatMap((dir) => readdirSync(join(web, dir), { recursive: true }).map((f) => `/${dir}/${f.split(sep).join('/')}`))
+    .filter((f) => /\.(css|js|json|woff2|webp|svg)$/.test(f) && staticPath(web, f) && !f.includes('/sample/') && f !== '/js/login.js');
+  assert.deepEqual(found.filter((f) => !files.includes(f)), []);
+  assert.equal(staticPath(web, '/sw.js'), join(web, 'sw.js'));
 });

@@ -69,7 +69,7 @@
 ### On a phone
 <img src="docs/screenshots/phone.png" alt="Today and workout progress on a phone" width="520">
 
-Works from 375 px wide, with a bottom tab bar, and installs to the home screen.
+Works from 375 px wide, with a bottom tab bar, and installs to the home screen. The hosted app opens at once and without a connection: a service worker (`sw.js`) keeps its files, the timetable and the last headlines on the device, and changes made offline are sent when the connection is back.
 
 A native **Android app** (Kotlin, Jetpack Compose) does all of this too, shares the account and works offline: [`android/`](android/README.md).
 
@@ -97,7 +97,7 @@ A native **Android app** (Kotlin, Jetpack Compose) does all of this too, shares 
 
 - **Local-first.** Everything works in the browser alone, with data in `localStorage`. The server is an add-on for sign-in, sync across devices and server-side data fetching.
 - **Module registry.** `Dashboard.registerModule({...})` lets a module draw its panel, add items to the schedule and add tasks. Each module also works as a standalone page.
-- **Sync without a sync engine.** Each `localStorage` key is one versioned JSON document on the server. `online.js` loads them before the app starts, saves each change within a second and reloads when another device saved something newer, so the front end doesn't need to know whether it's online.
+- **Sync without a sync engine.** Each `localStorage` key is one versioned JSON document on the server. `online.js` loads them before the app starts (a device that has signed in before starts from its own copy and catches up right after), saves each change within a second and reloads when another device saved something newer, so the front end doesn't need to know whether it's online. If two devices changed the same document, nothing is overwritten: a notice asks which version to keep.
 - **One data contract.** The Python script and the server both write the same `uni/1` JSON, so the Uni panel doesn't care where its data came from.
 
 ## Tech stack
@@ -172,6 +172,7 @@ Full steps and every environment variable: [server/README.md](server/README.md).
 
 ```
 index.html, login.html   page shells
+sw.js                    service worker: the hosted app opens offline
 css/                     tokens.css (design tokens), app.css, online.css
 js/                      shell: store, module registry, daily view, tabs; online.js for hosted mode; tutor*.js for Ask
 modules/uni/             uni panel + Python sync script
@@ -187,8 +188,7 @@ Each module has its own README with its data format and how to mount it elsewher
 
 ## Roadmap
 
-- A service worker so the app opens offline as a full PWA.
-- Per-field merging when two devices edit at once (today the first save wins and the other reloads).
+- Per-field merging when two devices edit at once (today one whole version is kept, and the app asks which).
 - A public demo mode so visitors can try the hosted version without an account.
 - Continuous integration running all three test suites on every push.
 
