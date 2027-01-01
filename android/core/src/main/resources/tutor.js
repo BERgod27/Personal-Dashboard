@@ -8,6 +8,7 @@ var Tutor = (function () {
   // What context() in js/tutor-data.js finds in the page, the app sends along. The functions are added here.
   function env(e) {
     e.findFood = function (text, unit) { return MealFoodNames.findAll(text, foods, unit); };
+    e.mentioned = function (text) { return MealFoodNames.mentioned(text, foods); };
     e.gramsFor = MealFoodNames.gramsFor;
     e.findExercise = function (name) { return WorkoutExerciseNames.find(name, e.used, library); };
     return e;
@@ -38,7 +39,11 @@ var Tutor = (function () {
     sorted: function (q) { return S.sorted(q.word, q.text, q.board, env(q.env), q.chat); },
     editText: function (q) { return S.editText(q.text, q.chat, q.board); },
     edits: function (q) { return S.edits(q.calls, q.text, q.board, env(q.env), q.chat).entries; },
-    talkText: function (q) { return S.talkText(q.kind, q.text, q.chat, q.board, q.done, q.waiting, q.note); },
+    talkText: function (q) { return S.talkText(q.kind, q.text, q.chat, q.board, q.done, q.waiting, q.note, env(q.env)); },
+    whole: function (q) { return S.whole(q.text, q.chat, env(q.env)); },
+    bareFood: function (q) { return S.bareFood(q.text, env(q.env)); },
+    meant: function (q) { return S.meant(q.text, q.entry, env(q.env)); },
+    guessed: function (q) { return S.guessed(q.said, q.entry); },
     spoken: function (q) { return S.spoken(q.said, q.did); },
     /* What a message that makes no sense alone may take from the one before it. */
     goOn: function (q) { return A.mayGoOn(q.text, q.last) ? A.beforeOf(q.last) : null; }

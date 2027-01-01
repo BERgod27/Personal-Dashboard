@@ -296,6 +296,95 @@
     'kebab': [350, 'kebab|doner|shawarma|durum'],
     'nuggets': [17, 'nugget|chicken nugget|nugget de frango', 100],
     'sushi': [25, 'sushi|maki|nigiri|peca de sushi', 250],
+    'leitao': [200, 'suckling pig|roast suckling pig|leitao|leitao assado|leitao a bairrada|leitao da bairrada|porco bebe|bacoro'],
+    'porco-rojoes': [200, 'rojoes|rojoes a minhota|rojao'],
+    'porco-entremeada': [120, 'pork belly|entremeada|entremeadas|barriga de porco'],
+    'orelha-porco': [100, 'pig ear|orelha de porco|orelheira'],
+    'codorniz': [120, 'quail|codorniz|codornizes'],
+    'moelas': [150, 'gizzards|moelas|moela|moelinhas'],
+    'panado-frango': [120, 'breaded chicken|chicken schnitzel|panado|panados|panado de frango|escalope panado'],
+    'cabrito-assado': [200, 'roast kid|goat|cabrito|cabrito assado'],
+    'borrego-assado': [200, 'lamb|roast lamb|lamb chop*90|borrego|cordeiro|anho|anho assado|borrego assado|costeleta de borrego*90'],
+    'chanfana': [250, 'chanfana'],
+    'ensopado-borrego': [400, 'lamb stew|ensopado de borrego|ensopado'],
+    'jardineira': [400, 'jardineira|jardineira de vitela|jardineira de carne|carne guisada com batatas'],
+    'rancho': [400, 'rancho|rancho a moda de viseu'],
+    'pica-pau': [200, 'pica pau'],
+    'strogonoff': [250, 'stroganoff|beef stroganoff|strogonoff|estrogonofe|strogonoff de frango|strogonoff de vaca'],
+    'frango-estufado': [250, 'chicken stew|stewed chicken|frango estufado|frango guisado|frango na pucara|frango de fricasse'],
+    'cabidela': [400, 'arroz de cabidela|cabidela|pica no chao|arroz de pica no chao'],
+    'arroz-tomate': [200, 'tomato rice|arroz de tomate'],
+    'arroz-feijao': [200, 'rice and beans|bean rice|arroz de feijao'],
+    'arroz-polvo': [400, 'octopus rice|arroz de polvo'],
+    'arroz-tamboril': [400, 'monkfish rice|arroz de tamboril'],
+    'arroz-sarrabulho': [400, 'arroz de sarrabulho|sarrabulho'],
+    'papas-sarrabulho': [300, 'papas de sarrabulho'],
+    'arroz-forno': [250, 'arroz de forno|arroz no forno'],
+    'favas-chourico': [300, 'favas com chourico|favada|favas guisadas'],
+    'ervilhas-ovos': [350, 'ervilhas com ovos|ervilhas com ovos escalfados|ervilhas guisadas'],
+    'bacalhau-broa': [350, 'bacalhau com broa'],
+    'bacalhau-lagareiro': [400, 'bacalhau a lagareiro|bacalhau assado|bacalhau no forno|bacalhau com batatas'],
+    'bacalhau-espiritual': [300, 'bacalhau espiritual'],
+    'bacalhau-ze-pipo': [350, 'bacalhau a ze do pipo|ze do pipo'],
+    'bacalhau-consoada': [500, 'bacalhau da consoada|bacalhau com todos|bacalhau de natal'],
+    'pataniscas': [60, 'patanisca|pataniscas|pataniscas de bacalhau'],
+    'caldeirada': [450, 'fish stew|caldeirada|caldeirada de peixe|caldeirada de enguias'],
+    'cataplana': [400, 'cataplana|cataplana de marisco|cataplana de peixe'],
+    'massada-peixe': [400, 'massada|massada de peixe|massada de tamboril|massa de peixe'],
+    'acorda': [350, 'acorda|acorda de marisco|acorda de camarao'],
+    'acorda-alentejana': [400, 'acorda alentejana|sopa alentejana'],
+    'migas': [200, 'migas|migas a alentejana|migas de broa|migas de couve'],
+    'ameijoas-bulhao': [200, 'ameijoas a bulhao pato|bulhao pato'],
+    'filetes-pescada': [120, 'fried fish fillet|filete de pescada|filetes de pescada|filete de peixe|filetes|filete|peixe frito'],
+    'choco-frito': [200, 'fried cuttlefish|choco frito|lulas fritas|calamares|lulas a romana'],
+    'polvo-salada': [150, 'octopus salad|salada de polvo'],
+    'salada-russa': [200, 'russian salad|potato salad|salada russa'],
+    'salada-atum': [350, 'tuna salad|salada de atum'],
+    'salada-cesar': [300, 'caesar salad|salada cesar|salada caesar'],
+    'caracois': [60, 'snails|caracol|caracois|caracoletas'],
+    'peixinhos-horta': [150, 'peixinhos da horta'],
+    'chamucas': [60, 'samosa|samosas|chamuca|chamucas'],
+    'empada': [80, 'chicken pie|empada|empadas|empada de galinha|empada de frango'],
+    'bola-carne': [100, 'bola de carne|bola de lamego|folar de chaves|folar de carne'],
+    'pao-chourico': [130, 'chorizo bread|pao com chourico'],
+    'folhado-misto': [110, 'folhado misto|folhado|folhado de carne|folhado de salsicha|napolitana mista'],
+    'quiche': [150, 'quiche|quiche lorraine|tarte salgada'],
+    'carbonara': [350, 'carbonara|spaghetti carbonara|esparguete a carbonara|massa carbonara|massa a carbonara'],
+    'massa-atum': [350, 'tuna pasta|massa com atum|esparguete com atum'],
+    'chili': [350, 'chili|chilli|chili con carne|chili com carne'],
+    'poke': [450, 'poke|poke bowl|poke de salmao'],
+    'burrito': [350, 'burrito|taco*100|tacos*200|quesadilla*200'],
+    'ramen': [550, 'ramen|noodle soup'],
+    'chop-suey': [250, 'fried rice|arroz chau chau|arroz chao chao'],
+    'sopa-pedra': [400, 'sopa da pedra'],
+    'sopa-peixe': [300, 'fish soup|sopa de peixe|sopa de marisco'],
+    'gaspacho': [300, 'gazpacho|gaspacho'],
+    'pudim-flan': [120, 'flan|creme caramel|pudim|pudim flan|pudim de ovos|pudim caseiro'],
+    'pudim-abade': [100, 'pudim abade de priscos|abade de priscos'],
+    'ovos-moles': [30, 'ovos moles|ovos moles de aveiro'],
+    'queijada': [60, 'queijada|queijada de sintra|queijadas|queijada de leite'],
+    'travesseiro': [90, 'travesseiro|travesseiro de sintra'],
+    'pastel-tentugal': [70, 'pastel de tentugal|tentugal'],
+    'jesuita': [90, 'jesuita'],
+    'pao-deus': [90, 'pao de deus'],
+    'rabanadas': [80, 'french toast|rabanada|rabanadas|fatias douradas'],
+    'aletria': [150, 'aletria'],
+    'filhos': [50, 'filhos de abobora|filho de natal|filhoses|filhos|coscoroes'],
+    'sonhos': [40, 'sonho|sonhos|sonhos de natal|sonhos de abobora'],
+    'bolo-rei': [100, 'king cake|bolo rei|bolo rainha|fatia de bolo rei'],
+    'bolo-bolacha': [120, 'bolo de bolacha'],
+    'bolo-chocolate': [100, 'chocolate cake|cake|brownie*60|bolo de chocolate|bolo|fatia de bolo'],
+    'bolo-iogurte': [80, 'yogurt cake|plain cake|bolo de iogurte|bolo caseiro|bolo de laranja|bolo de cenoura|queque*70|muffin*110'],
+    'cheesecake': [120, 'cheesecake|tarte de queijo'],
+    'tarte-maca': [120, 'apple pie|apple tart|tarte de maca'],
+    'tarte-amendoa': [80, 'almond tart|tarte de amendoa'],
+    'serradura': [120, 'serradura'],
+    'baba-camelo': [100, 'baba de camelo'],
+    'gelatina': [120, 'jelly|jello|gelatina'],
+    'brigadeiro': [20, 'brigadeiro|brigadeiros'],
+    'panquecas': [50, 'pancake|pancakes|panqueca|panquecas|crepe*70|crepes*140'],
+    'waffle': [80, 'waffle|waffles|gaufre'],
+    'churros': [60, 'churro|churros|fartura*120|farturas*120'],
     'coffee-milk': [240, 'latte|galao'],
     'meia-de-leite': [200, 'cappuccino|flat white|coffee with milk|milky coffee|meia de leite|cafe com leite|capuccino'],
     'cafe': [40, 'coffee|black coffee|espresso|expresso|cafe|bica|cimbalino|americano*150|abatanado*150|cafe expresso'],
@@ -386,6 +475,9 @@
     if (clean === 'natas' && unit && unit !== 'piece') clean = 'natas para cozinhar';
     var hit = ix.said[spoken(clean)] || ix.exact[keyOf(words(clean))] || ix.loose[keyOf(words(clean, true))];
     if (hit) return { food: hit.food, grams: hit.grams };
+    // "francesina", "leitoa": a word that no food has, one letter away from one that does.
+    var fixed = respell(clean, ix), again = fixed && (ix.said[spoken(fixed)] || ix.exact[keyOf(words(fixed))] || ix.loose[keyOf(words(fixed, true))]);
+    if (again) return { food: again.food, grams: again.grams };
     // No name says exactly this: look for foods that share its words.
     var w = words(clean, true), close = [];
     if (!w.length) return { options: [] };
@@ -401,6 +493,49 @@
     if (full.length === 1) return { food: full[0].food, grams: null };
     close.sort(function (a, b) { return b.score - a.score; });
     return { options: close.slice(0, 3).map(function (c) { return c.food; }) };
+  }
+  /* Letters to add, drop, change or swap to get from a to b; 3 stands for "more than 2". */
+  function distance(a, b) {
+    if (Math.abs(a.length - b.length) > 2) return 3;
+    var before = null, row = [], i, j;
+    for (j = 0; j <= b.length; j++) row[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      var next = [i];
+      for (j = 1; j <= b.length; j++) {
+        next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (before && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) next[j] = Math.min(next[j], before[j - 2] + 1);
+      }
+      before = row; row = next;
+    }
+    return Math.min(3, row[b.length]);
+  }
+  /* The phrase with its unknown words spelled as in the list; null when nothing is that close, or two are. */
+  function respell(phrase, ix) {
+    if (!ix.known) { ix.known = Object.create(null); ix.all.forEach(function (e) { e.words.forEach(function (w) { ix.known[w] = true; }); }); }
+    var changed = false, out = fold(phrase).split(' ').map(function (raw) {
+      var w = stem(raw);
+      if (w.length < 5 || ix.known[w] || FILLER[raw] || HARMLESS[raw]) return raw;
+      var near = Object.keys(ix.known).filter(function (k) { return k.length > 3 && k[0] === w[0] && distance(w, k) === 1; });
+      if (near.length !== 1) return raw;
+      changed = true;
+      return near[0];
+    });
+    return changed ? out.join(' ') : null;
+  }
+  /* The foods that a sentence names, such as "quantas calorias tem uma francesinha?": [{ food, grams }]. */
+  function mentioned(text, foods) {
+    var ix = index(foods), w = fold(text).split(' '), out = [];
+    for (var i = 0; i < w.length; i++) {
+      for (var n = Math.min(5, w.length - i); n; n--) {
+        if (FILLER[w[i]] || FILLER[w[i + n - 1]]) continue;
+        var hit = ix.said[w.slice(i, i + n).map(stem).join(' ')];
+        if (!hit) continue;
+        if (!out.some(function (o) { return o.food === hit.food; })) out.push({ food: hit.food, grams: hit.grams, text: w.slice(i, i + n).join(' ') });
+        i += n - 1;
+        break;
+      }
+    }
+    return out;
   }
   // Without amounts, brackets, spoon measures and "without sugar".
   function tidy(text) {
@@ -443,5 +578,5 @@
     return Math.round(each * count * 10) / 10;
   }
 
-  root.MealFoodNames = { find: find, findAll: findAll, gramsFor: gramsFor, names: NAMES, fold: fold, stem: stem };
+  root.MealFoodNames = { find: find, findAll: findAll, mentioned: mentioned, distance: distance, gramsFor: gramsFor, names: NAMES, fold: fold, stem: stem };
 })(typeof window !== 'undefined' ? window : globalThis);

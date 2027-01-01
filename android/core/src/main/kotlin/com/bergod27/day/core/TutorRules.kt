@@ -65,6 +65,7 @@ internal class TutorRules {
     val sort: ModelSetup = setup("sort")
     val edit: ModelSetup = setup("edit")
     val talk: ModelSetup = setup("talk")
+    val guess: ModelSetup = setup("guess")
 
     /** A script runs on one thread at a time. */
     @Synchronized private fun call(name: String, given: JsonElement): JsonElement =
@@ -87,7 +88,8 @@ internal class TutorRules {
         (call("follow", JsonObject(mapOf("text" to json(text), "past" to JsonArray(past), "env" to context))) as? JsonObject)?.let(::Follow)
 
     /** A message with all that the steps of js/tutor-assistant.js look at. [chat]: who said what before it. */
-    class Asked(val text: String, chat: List<Pair<String, String>>, board: JsonObject, context: JsonObject) {
+    class Asked(val text: String, val chat: List<Pair<String, String>>, private val board: JsonObject, private val context: JsonObject) {
+        fun withoutAnswers() = Asked(text, chat.filter { it.first == "user" }, board, context)
         internal val json = JsonObject(mapOf(
             "text" to json(text), "board" to board, "env" to context,
             "chat" to JsonArray(chat.map { (who, said) -> JsonObject(mapOf("who" to json(who), "text" to json(said))) }),
@@ -110,6 +112,18 @@ internal class TutorRules {
     /** [done], [waiting]: what was just saved, and what still needs a tap, in words. [note]: why nothing was done. */
     fun talkText(asked: Asked, kind: String, done: List<String>, waiting: List<String>, note: String): String =
         text("talkText", asked, "kind" to json(kind), "done" to toJson(done as Any), "waiting" to toJson(waiting as Any), "note" to json(note))
+
+    /** "comi uma" with the food that they were talking about; anything else as it is. */
+    fun whole(asked: Asked): String = text("whole", asked)
+
+    /** Only the name of a food, with nothing around it. */
+    fun bareFood(asked: Asked): Boolean = (call("bareFood", asked.json) as JsonPrimitive).content == "true"
+
+    /** What is said about a food that was in no list: [entry] with the food it is, or null when it is about something else. */
+    fun meant(asked: Asked, entry: Entry): Entry? = (call("meant", asked.json.with("entry" to entry.json)) as? JsonObject)?.let(::Entry)
+
+    /** The model's estimate for such a food, as one more thing to tap. */
+    fun guessed(said: String, entry: Entry): Entry.Option? = (call("guessed", JsonObject(mapOf("said" to json(said), "entry" to entry.json))) as? JsonObject)?.let(Entry::Option)
 
     /** The model's own words as they may be shown; empty when they can't be. */
     fun spoken(said: String, did: Boolean): String = (call("spoken", JsonObject(mapOf("said" to json(said), "did" to JsonPrimitive(did)))) as JsonPrimitive).content

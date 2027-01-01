@@ -390,7 +390,7 @@
     var slot = slotOf(a.meal, r, env, date, alone);
     var items = Array.isArray(a.items) ? a.items : a.items && typeof a.items === 'object' ? [a.items] : a.food ? [a] : [];
     items = items.map(function (it) {
-      var name = txt((it && (it.food || it.name)) || it).trim();
+      var name = txt((it && (it.food || it.name)) || it).trim().replace(/^(?:comi|bebi|almocei|jantei|lanchei|i had|i ate|ate|had) (?=\S)/i, '');
       return { name: name, quantity: num(it && it.quantity), unit: it && it.unit, words: around(name, r) };
     }).filter(function (it) { return it.name; });
     function says(it, n) { return findNumbers(it.words.all).indexOf(n) !== -1; }
@@ -412,7 +412,13 @@
         if (n < 10 && !new RegExp(String(n).replace('.', '[.,]') + ' ?(g|gr|grams?|gramas?|ml)\\b').test(r.low)) unit = 'piece';
       }
       if (unit === 'piece') sure = n === 1 || wrote(r, n);
-      env.findFood(name, unit).forEach(function (hit, i) {
+      var hits = env.findFood(name, unit);
+      // It sometimes misspells what he wrote right: "Leiteo" for "leitão".
+      if (!hits.some(function (h) { return h.food; })) {
+        var his = name.split(/\s+/).map(function (w) { return inHisWords(w, r.text); }).join(' '), better = his !== name && env.findFood(his, unit);
+        if (better) { name = his; hits = better; }
+      }
+      hits.forEach(function (hit, i) {
         var c = i ? 1 : n, u = i ? 'piece' : unit; // "toast with butter": the amount is the toast's
         var e = { type: 'food', data: { date: date, slot: slot, count: c, unit: u } };
         function fill(food, own) {
@@ -433,6 +439,18 @@
       });
     });
     if (!items.length) out.ask = out.ask || questionFor(r);
+  }
+
+  function inHisWords(w, text) {
+    var f = flat(w), said = text.split(/[^A-Za-zÀ-ÿ0-9-]+/).filter(Boolean);
+    if (f.length < 4 || said.some(function (s) { return flat(s) === f; })) return w;
+    return said.filter(function (s) {
+      var a = flat(s), i = 0, j = 0;
+      if (a.length < 4 || Math.abs(a.length - f.length) > 1) return false;
+      while (i < a.length && a[i] === f[i]) i++;
+      while (j < a.length - i && j < f.length - i && a[a.length - 1 - j] === f[f.length - 1 - j]) j++;
+      return i >= 3 && Math.max(a.length, f.length) - i - j <= 2;
+    })[0] || w;
   }
 
   // The model may word a thing its own way ("run" for "ran"), but it has to be in the message.

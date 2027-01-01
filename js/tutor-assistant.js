@@ -60,6 +60,7 @@
     'You are the personal assistant of Bernardo, a student in Portugal, inside the app where they keep meals, water, weight, workouts, tasks and calendar. You talk to them directly, like a friend: warm, honest, one to three short sentences, plain text without lists or emojis.',
     '- Answer exactly what they asked, first thing. Do not add numbers, goals or reminders that they did not ask about.',
     '- About their day or data: use only what the dashboard says. What is not there, you don’t have; say that.',
+    '- What was said before counts only when the message is about it. A new subject gets a new answer; never repeat an earlier answer or come back to an earlier subject.',
     '- Ideas and advice: be concrete, with a food and an amount, an exercise, or a time, that fits the dashboard.',
     '- General questions: answer from what you know.',
     '- You can also log, move, change and delete things on the dashboard, if they tell you to. Say that you did something only when it is under [Done just now].',
@@ -69,6 +70,8 @@
     '"quanta água me falta" -> "Faltam-te 1200 ml para chegares ao objetivo."',
     '"when did I last lift" -> "On Tuesday: squats, 3 x 5 at 80 kg."',
     '"o que consegues fazer" -> "Diz-me o que comeste, treinaste ou tens para fazer e eu registo, mudo ou apago. Também respondo sobre o teu dia e dou ideias."',
+    '"devo treinar hoje" -> "Sim, treina: fizeste peito na terça, por isso hoje faz pernas."',
+    '"já estou cheio" -> "Então para por aqui, ouve o teu corpo."',
     '"estou farto disto" -> "Percebo, há dias assim. Queres contar-me o que se passou?"',
     '"thanks" -> "Anytime!"',
     '"não percebes nada" -> "Desculpa. Diz-me o que correu mal e eu corrijo."',
@@ -76,6 +79,17 @@
     '"tira o leite" [Done just now] Deleted: Leite · From breakfast today -> "Apaguei o leite do pequeno-almoço."',
     '"já paguei a renda" [Done just now] Ticked off: Pagar a renda -> "Boa, risquei a renda da lista."',
     '"I had a banana" [Done just now] Added: Banana · 120 g · 107 kcal · Snack -> "Got it, a banana as a snack."'
+  ].join('\n');
+
+  // For a dish that no list has. What comes out is only offered, never saved by itself.
+  var GUESS = [
+    'You know what is in food, above all Portuguese dishes. For the food you get, estimate the nutrition as it is eaten (cooked, with its sauce). Write one line and nothing else:',
+    'kcal=<per 100 g> protein=<g per 100 g> carbs=<g per 100 g> fat=<g per 100 g> portion=<grams of a normal portion>',
+    'For what is no food or drink, write: none',
+    'grilled chicken breast -> kcal=165 protein=31 carbs=0 fat=4 portion=150',
+    'arroz de pato -> kcal=190 protein=10 carbs=18 fat=9 portion=350',
+    'bolo de mel -> kcal=380 protein=5 carbs=62 fat=12 portion=70',
+    'carro -> none'
   ].join('\n');
 
   function tool(name, description, props, required) {
@@ -92,7 +106,7 @@
     tool('delete', 'Delete what is already on the dashboard', { what: str(WHAT), day: DAY }, ['what']),
     tool('complete_task', 'Tick off a task that the user finished', { id: str('its id, such as t1') }, ['id'])
   ];
-  function setups() { return { sort: { system: SORT, tools: [] }, edit: { system: EDIT, tools: EDITS }, talk: { system: TALK, tools: [] } }; }
+  function setups() { return { sort: { system: SORT, tools: [] }, edit: { system: EDIT, tools: EDITS }, talk: { system: TALK, tools: [] }, guess: { system: GUESS, tools: [] } }; }
 
   /* ---------- words for days and things ---------- */
 
@@ -159,7 +173,7 @@
   /* chat: [{ who: 'user' | 'you', text }], the oldest first. */
   function languageOf(text, chat) {
     for (var said = [text].concat(chat.filter(function (c) { return c.who === 'user'; }).map(function (c) { return c.text; }).reverse()), i = 0; i < said.length; i++) { var l = language(said[i]); if (l) return l; }
-    return 'en';
+    return 'pt';
   }
   function cut(s, n) { s = String(s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
   function before(chat, turns) { return chat.slice(-turns).map(function (c) { return (c.who === 'user' ? 'They: ' : 'You: ') + cut(c.text, 160); }).join('\n'); }
@@ -169,16 +183,114 @@
     return (there.length ? 'Already there: ' + there.slice(0, 4).map(function (x) { return cut(x.title, 50) + ' (' + x.kind + ')'; }).join('; ') + '\n' : '') +
       (chat.length ? before(chat, 2) + '\n' : '') + 'Message: "' + text + '"';
   }
+  /* ---------- foods he names without a sentence around them ---------- */
+
+  // "comi uma", right after they talked about francesinhas; "leitão" alone is something he ate.
+  var ONE = /^((?:e |sim,? |ja |hoje |ontem |yes,? )*(?:comi|bebi|quero registar|regista|mete|poe|acrescenta|i (?:just )?(?:had|ate|drank)|had|ate|log|add)) (um|uma|dois|duas|tres|isso|isto|esse|essa|one|two|three|it|that)\b(?=$|[ ,.!](?:ao|no|na|ontem|hoje|for|at|as|today|yesterday)\b|[.!]$)/;
+  function whole(text, chat, env) {
+    var low = A.flat(text).trim(), m = ONE.exec(low);
+    if (bareFood(text, env)) return (languageOf(text, chat) === 'pt' ? 'comi ' : 'I had ') + text;
+    if (!m || !env.mentioned || env.mentioned(text).length) return text;
+    for (var i = chat.length - 1, n = 0; i >= 0 && n < 2; i--) {
+      if (chat[i].who !== 'user') continue;
+      n++;
+      var hit = env.mentioned(chat[i].text);
+      if (hit.length === 1) return m[1] + ' ' + (/^(isso|isto|esse|essa|it|that)$/.test(m[2]) ? '' : m[2] + ' ') + hit[0].food.name.replace(/\(.*?\)/g, '').split(',')[0].trim() + low.slice(m[0].length);
+    }
+    return text;
+  }
+  /* Only the name of a food, or some of them: "Leitão", "arroz e feijão". */
+  var NOT_ONLY = /[?\d]|^(?:e|and|com|with|also|tambem|mais|more|uma?|dois|duas|tres|an?|one|two|three)\b|\b(comi|comemos|bebi|almocei|jantei|lanchei|tomei|had|ate|drank|eat|comer|beber|nao|no|not|sem|quero|want|comprar|buy|fazer|ideias?|ideas?|receita|recipe)\b/;
+  function bareFood(text, env) {
+    var low = A.flat(text).trim().replace(/[.!]+$/, '');
+    if (!low || low.split(/\s+/).length > 5 || NOT_ONLY.test(low) || ASKS.test(low)) return false;
+    var hits = env.findFood(text, 'piece');
+    // Every word has to belong to a food, and not only one of them.
+    return !!env.mentioned && hits.length > 0 && hits.every(function (h) { return h.food && (env.mentioned(h.text).length || A.flat(h.text).trim().split(/\s+/).length === 1); });
+  }
+  /*
+   * What he says right after a food was not in the list: "é porco bebé", or its name again. entry: the one that waits.
+   * Returns it with the food it is, or null when he talks about something else.
+   */
+  function meant(text, entry, env) {
+    var low = A.flat(text).trim(), name = A.flat(entry.data.name || ''), is = /^\s*(?:n[ãa]o[, ]+)?é /i.test(text);
+    if (/[?]/.test(text) || low.split(/\s+/).length > 9 || ASKS.test(low) || !is && /^(?:e|com|and|with|tambem|also) /.test(low)) return null;
+    var about = is || /^(?:nao[, ]+)?(?:era|foi|sao|tipo|ou seja|quer dizer|queria dizer|it'?s|it is|it was|i mean[t]?|like)\b/.test(low) ||
+      words(text).some(function (w) { return words(name).some(function (n) { return alike(w, n); }); });
+    if (!about) return null;
+    var one = env.findFood(text, 'piece')[0], hit = one && one.food ? { food: one.food, grams: one.grams } : env.mentioned(text)[0];
+    if (!hit) return null;
+    var d = entry.data, grams = d.unit === 'piece' || !d.unit ? env.gramsFor(hit.food, d.count || 1, '', hit.grams) : d.count;
+    return { type: 'food', data: Object.assign({}, d, { food: hit.food.id, name: hit.food.name, grams: grams, kcal: Math.round((hit.food.kcal || 0) * grams / 100) }) };
+  }
+  /* The model's estimate for a food that is in no list, as something to tap; null when it makes no sense. */
+  function guessed(said, entry) {
+    var v = {}, d = entry.data;
+    String(said).replace(/(kcal|protein|carbs|fat|portion)\s*=\s*(\d+(?:[.,]\d+)?)/g, function (_, k, n) { if (!(k in v)) v[k] = parseFloat(n.replace(',', '.')); });
+    if (!(v.kcal >= 0 && v.protein >= 0 && v.carbs >= 0 && v.fat >= 0) || v.protein + v.carbs + v.fat > 101) return null;
+    // Its parts are closer than its sum; beer and wine have energy of their own.
+    var sum = 4 * v.protein + 4 * v.carbs + 9 * v.fat;
+    if (sum > v.kcal * 1.15 || sum > 60 && sum < v.kcal * 0.85) v.kcal = Math.round(sum);
+    if (!v.kcal || v.kcal > 900) return null;
+    var portion = v.portion >= 5 && v.portion <= 700 ? v.portion : 150, grams = d.unit && d.unit !== 'piece' ? d.count : Math.round(portion * (d.count || 1));
+    return { name: d.name, grams: grams, kcal: Math.round(v.kcal * grams / 100), estimate: { kcal: v.kcal, protein: v.protein, carbs: v.carbs, fat: v.fat } };
+  }
+  /* What the food list knows about what he asks: the model makes these numbers up. */
+  var NUTRITION = /\b(calorias?|calorica|kcal|cal|proteinas?|hidratos|carbo\w*|gorduras?|macros|engorda\w*|saudavel|calories|protein|carbs|fat|fattening|healthy|nutri\w*|quantas (?:tem|leva|sao))\b/;
+  function facts(text, chat, b, env) {
+    var low = A.flat(text);
+    var asked = chat.filter(function (c) { return c.who === 'user'; }).pop(), goesOn = /^(?:e|and)\b/.test(low);
+    var may = /\b(posso|can i|could i|devo|should i) (?:\w+ )?(?:comer|beber|eat|have|drink)\b/.test(low);
+    if (!env.mentioned || !may && !NUTRITION.test(low) && !(goesOn && asked && NUTRITION.test(A.flat(asked.text)))) return '';
+    function per(x, g) { return Math.round((x.kcal || 0) * g / 100) + ' kcal' + (x.protein == null ? '' : ', ' + round(x.protein * g / 100) + ' g protein, ' + round(x.carbs * g / 100) + ' g carbs, ' + round(x.fat * g / 100) + ' g fat'); }
+    // "How much protein did I eat" is about the day.
+    var day = /\b(hoje|ontem|dia|semana|today|yesterday|week|faltam?|left|comi|ate|objetivo|goal|restam|sobram)\b/.test(low), named = env.mentioned(text).filter(function (h) { return !NUTRITION.test(h.text); }).slice(0, 4);
+    if (named.length) return '\n[From the food list]\n' + named.map(function (h) { var g = env.gramsFor(h.food, 1, '', h.grams); return h.food.name + ': one portion (' + round(g) + ' g) has ' + per(h.food, g) + '.' + (/\b100\b/.test(low) ? ' 100 g has ' + Math.round(h.food.kcal || 0) + ' kcal.' : '') + (may ? fits(per(h.food, g), b) : ''); }).join('\n') + '\n';
+    var last = (b.food || []).filter(function (x) { return (b.recent || []).indexOf(x.key) !== -1; });
+    if (may) return '';
+    if (day && !/\b(ontem|yesterday|semana|week)\b/.test(low)) return today(low, b);
+    if (day || !last.length || !(/\b(isso|isto|disso|disto|esse|essa|aquilo|that|this|it|those|them)\b/.test(low) || goesOn)) return '';
+    var sums = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+    last.forEach(function (x) { Object.keys(sums).forEach(function (k) { sums[k] += x[k] || 0; }); });
+    return '\n[They mean this, and not the whole day]\n' + last.map(function (x) { return x.name + ' ' + round(x.grams) + ' g: ' + per(x, 100); }).join('\n') + (last.length > 1 ? '\nTogether: ' + per(sums, 100) : '') + '\n';
+  }
+
+  function fits(has, b) {
+    var t = b.eaten.filter(function (x) { return x.date === b.today; })[0], left = Math.round(b.goals.kcal - (t ? t.kcal : 0)), n = parseInt(has, 10);
+    return ' Today ' + Math.max(0, left) + ' kcal are left, so one portion ' + (n <= left ? 'fits.' : 'goes ' + (n - left) + ' kcal over the goal.');
+  }
+  // "Quantos dias faltam para o teste": it counts those wrong.
+  function until(text, b) {
+    var low = A.flat(text);
+    if (!/\b(quant[oa]s (?:dias|semanas|tempo)|quanto tempo|how (?:many days|long)|days (?:until|till|left))\b/.test(low)) return '';
+    var on = b.events.concat(b.tasks.map(function (t) { return { title: t.title, date: t.due }; })).filter(function (x) { return x.date && x.date >= b.today && shares(x.title, text); }).sort(function (x, y) { return x.date < y.date ? -1 : 1; })[0];
+    return on ? '\n[Worked out for you]\n' + on.title + ' is ' + dayName(on.date) + ', in ' + days(b.today, on.date) + ' days.\n' : '';
+  }
+  // Today's number that he asks for, so that it isn't looked up in the wrong line.
+  function today(low, b) {
+    var t = b.eaten.filter(function (x) { return x.date === b.today; })[0] || {}, g = b.goals, out = [];
+    [['kcal', /\b(calorias?|kcal|calories)\b/, ' kcal', 'Calories'], ['protein', /\b(proteinas?|protein)\b/, ' g', 'Protein'], ['carbs', /\b(hidratos|carbo\w*|carbs)\b/, ' g', 'Carbs'], ['fat', /\b(gorduras?|fat)\b/, ' g', 'Fat']].forEach(function (k) {
+      if (!k[1].test(low) || !g[k[0]]) return;
+      var n = Math.round(t[k[0]] || 0), goal = Math.round(g[k[0]]);
+      out.push(k[3] + ' today: ' + n + k[2] + ' eaten, the goal is ' + goal + k[2] + '. ' + (n > goal ? 'Nothing is left: it is ' + (n - goal) + k[2] + ' over the goal.' : (goal - n) + k[2] + ' left.'));
+    });
+    return out.length ? '\n[The numbers they ask for]\n' + out.join('\n') + '\n' : '';
+  }
+
   /* What to do: 'new', 'edit', 'undo', 'ask' or 'chat'. */
   var ASKS = /^(?:what|how|why|when|which|who|where|should|can i|could i|may i|am i|do i|did i|have i|o que|que horas|que dia|quant[oa]s?|qual|quais|quando|como (?:foi|correu|esta|estou|faco|posso|e que)|porque|porqu[e]|quem|onde|devo|posso|sera que|tenho (?:alguma?|algo|aulas?|testes?|exames?|treino)(?! [^?]*\d))\b/;
   var BARE = /^(?:(?:foram|eram|era|sao|so|uns|umas|cerca de|about|only|just|it was|they were|para|to|muda para|change to|make it) )*\d+(?:[.,]\d+)? ?(?:g|gr|gramas?|grams?|ml|kg)[.!]?$/;
   function sorted(word, text, board, env, chat) {
     var m = /\b(ASK|CHAT|EDIT|UNDO|NEW)\b/.exec(String(word).toUpperCase()), is = m ? m[1].toLowerCase() : 'new';
     if (is === 'new' && /\?\s*$/.test(text)) return 'ask';
+    if (is !== 'undo' && bareFood(text, env)) return 'new';
     var r = A.read(text), low = r.low.trim();
     if ((is === 'new' || is === 'chat') && ASKS.test(low) && !/^(?:o que|what can you) (?:consegues|sabes|podes)?\b.*\b(?:fazer|do)\b/.test(low)) return 'ask';
     // "Do I have the same food twice today?" asks; "can you delete the coffee?" doesn't.
     if (is === 'edit' && /\?\s*$/.test(low) && !/\b(can you|could you|would you|podes|podias|consegues|importas|muda|mudas|apaga|apagas|tira|tiras|passa|passas|move|change|delete|remove|put)\b/.test(low)) return 'ask';
+    // "Comi sopa", with no soup there yet, changes nothing that is there.
+    if (is === 'edit' && /^(?:hoje |ontem |today |yesterday )?(?:comi|bebi|almocei|jantei|lanchei|i had|i ate|i drank|had|ate|drank)\b/.test(low) && !r.deleting && env.mentioned && env.mentioned(text).length &&
+      !things(board).some(function (x) { return x.kind === 'food' && named(x, text, env); })) return 'new';
     // "200 g", after something was logged without an amount.
     if (chat && chat.length && BARE.test(low)) return 'edit';
     // "The family lunch starts at 13:30": it is there already.
@@ -218,7 +330,7 @@
       var t = b.eaten.filter(function (x) { return x.date === date; })[0], name = onDay(date, today), g = b.goals;
       var meals = mealsOn(b, all, date, function (x) { return cut(x.name, 40) + (x.grams ? ' ' + round(x.grams) + ' g' : '') + ' (' + Math.round(x.kcal) + ' kcal)'; });
       if (!meals.length) { out.push('Food ' + name + ': nothing logged.' + (date === today ? ' The goal is ' + Math.round(g.kcal) + ' kcal and ' + Math.round(g.protein) + ' g protein.' : '')); return; }
-      function left(n, goal, unit) { return Math.round(n) + unit + ' of the ' + Math.round(goal) + unit + ' goal, so ' + (n <= goal ? Math.round(goal - n) + unit + ' left' : Math.round(n - goal) + unit + ' over it'); }
+      function left(n, goal, unit) { return Math.round(n) + unit + ' of the ' + Math.round(goal) + unit + ' goal, so ' + (n <= goal ? Math.round(goal - n) + unit + ' left' : 'nothing is left: already ' + Math.round(n - goal) + unit + ' too much'); }
       out.push('Food ' + name + ': ' + (date === today ? left(t.kcal, g.kcal, ' kcal') + '. Protein ' + left(t.protein, g.protein, ' g') : Math.round(t.kcal) + ' kcal, protein ' + Math.round(t.protein) + ' g') +
         '. Carbs ' + Math.round(t.carbs) + ' g, fat ' + Math.round(t.fat) + ' g.');
       out.push(meals.map(function (m) { return cap(m.slot) + ' ' + name + ': ' + m.text + '.'; }).join(' '));
@@ -231,7 +343,7 @@
     [today, A.addDays(today, 1)].forEach(function (d) { if (dates.indexOf(d) === -1) dates.push(d); });
     dates.sort().slice(0, 12).forEach(function (d) {
       var on = b.events.filter(function (e) { return e.date === d; });
-      out.push(cap(near(d, today) ? near(d, today) + ', ' + dayName(d) : dayName(d)) + ': ' + (on.length ? list(on.map(function (e) { return (span(e).trim() + ' ' + cut(e.title, 60)).trim(); }), 8) : 'nothing on the calendar') + '.');
+      out.push(cap(near(d, today) ? near(d, today) + ', ' + dayName(d) : dayName(d) + (d > today ? ' (in ' + days(today, d) + ' days)' : '')) + ': ' + (on.length ? list(on.map(function (e) { return (span(e).trim() + ' ' + cut(e.title, 60)).trim(); }), 8) : 'nothing on the calendar') + '.');
     });
     out.push('Workouts: ' + (b.workouts.some(function (w) { return w.date === today; }) ? '' : 'none today. ') + (b.workouts.length ? 'Last: ' + b.workouts.map(function (w) { return onDay(w.date, today) + (w.title ? ' ' + cut(w.title, 30) : '') + (w.sets ? ' (' + cut(w.sets, 160) + ')' : ''); }).join('; ') + '.' : 'Never logged.'));
     return cut2(out, 2600);
@@ -254,21 +366,22 @@
    * What the model reads to answer. kind: 'ask', 'chat', 'done', or 'undone' after an Undo. done: what was just saved or taken back, as lines;
    * waiting: what waits for his tap; note: what to say when nothing could be done.
    */
-  function talkText(kind, text, chat, b, done, waiting, note) {
+  function talkText(kind, text, chat, b, done, waiting, note, env) {
     var p = parts(b.today), l = languageOf(text, chat);
     var tongue = l === 'pt' ? 'European Portuguese' : 'English', did = kind !== 'ask' && kind !== 'chat' && !note, back = kind === 'undone';
     if (kind === 'chat' && text.trim().split(/\s+/).length < 3) chat = []; // a hello is no question about what came before
+    var known = kind === 'ask' ? sum(text) + until(text, b) + (env ? facts(text, chat, b, env) : '') : '', short = known || NUTRITION.test(A.flat(text));
     var verbs = [];
     (done || []).forEach(function (d) { var v = VERBS[back ? 'Taken back' : d.split(':')[0]]; if (v && verbs.indexOf(v) === -1) verbs.push(v); });
     verbs = verbs.map(function (v) { return '"' + v[l === 'pt' ? 0 : 1] + '"'; }).join(' or ') || (l === 'pt' ? '"Feito"' : '"Done"');
     return '[Dashboard]\nIt is ' + A.DAYS[A.weekday(b.today)] + ' ' + p[2] + ' ' + A.MONTHS[p[1]] + ' ' + p[0] + ', ' + A.clock(b.now) + '.\n' + (kind === 'ask' ? board(b) : '') +
-      (chat.length ? '\n[Before this]\n' + before(chat, 4) + '\n' : '') + '\n[Message]\n' + text + '\n' + (kind === 'ask' ? sum(text) : '') +
+      (chat.length ? '\n[Before this]\n' + before(chat, 4) + '\n' : '') + '\n[Message]\n' + text + '\n' + known +
       (done && done.length ? '\n[' + (back ? 'Undone just now: it is again as it was before' : 'Done just now') + ']\n' + done.slice(0, 8).join('\n') + '\n' : '') +
       (waiting && waiting.length ? '\n[Not done yet: it waits for their tap on a button below]\n' + waiting.slice(0, 5).join('\n') + '\n' : '') +
       (note ? '\n[Nothing was done]\n' + note + '\n' : '') + '\n' +
       (did && done && done.length ? 'Tell them in ' + tongue + ', in one short sentence, what you did, starting with ' + verbs + '.' :
         did ? 'Ask them in ' + tongue + ', in one short sentence, to confirm it below.' : note ? 'Say this to them in ' + tongue + ', in one short sentence.' :
-        'Answer in ' + tongue + ', only what they asked, in one or two short sentences.');
+        'Answer in ' + tongue + ', only what they asked, in ' + (short ? 'one short sentence.' : 'one or two short sentences.'));
   }
 
   /* The model's words, as they may be shown. did: something was done. "" when nothing of it can be used. */
@@ -300,7 +413,18 @@
       return items.map(function (x) { return b.recent && b.recent.indexOf(x.key) === -1 && all.filter(function (o) { return o.kind === x.kind && o.title === x.title && b.recent.indexOf(o.key) !== -1; })[0] || x; })
         .filter(function (x, i, l) { return l.indexOf(x) === i; });
     }
-    function target(what, day) { var t = pick(what, day); if (!t.group) t.items = latest(t.items); return t; }
+    // All of a day or a meal, only when he says so: "apaga a sopa" is about the soup, and when there is none, about nothing.
+    var ALL = /\b(comida|refeic\w*|tudo|todos|todas|food|foods|meals?|everything|all|alimentos)\b/, said1 = env.mentioned ? env.mentioned(text) : [];
+    function target(what, day) {
+      var t = pick(what, day);
+      if (!t.group) t.items = t.unsure && said1.length ? [] : latest(t.items);
+      else if (!ALL.test(low) && said1.length && t.items.some(function (x) { return x.kind === 'food'; })) {
+        var those = t.items.filter(function (x) { return named(x, text, env); });
+        if (!those.length) those = all.filter(function (x) { return x.kind === 'food' && named(x, text, env); });
+        t = { items: latest(those) };
+      } else if (!ALL.test(low) && !r.meals.length && t.items.length > 1) t.vague = true;
+      return t;
+    }
     /* What "what" stands for: { group, date } or { items }. */
     function pick(what, day) {
       what = A.flat(what || '');
@@ -415,6 +539,8 @@
         if (Object.keys(set).length && x.kind !== 'workout') change(x, set, hold);
       } else if (c.name === 'delete') {
         t = target(a.what, a.day);
+        // "Apaga o jantar" leaves the breakfast.
+        if (t.group === 'food' && r.meals.length) t.items = t.items.filter(function (i) { return r.meals.indexOf(i.slot) !== -1; });
         // To delete, he has to have said so.
         var said = r.deleting || low.length < 40 && A.read(earlier).deleting || /\b(esquece|forget|fora|off|sem|without|nao (?:comi|bebi|fiz)|didn'?t|cancel\w*|drop|scrap|retir\w*)\b/.test(low);
         t.items.slice(0, 60).forEach(function (i) {
@@ -448,5 +574,5 @@
     return { entries: out };
   }
 
-  root.TutorAssistant = { setups: setups, daysIn: daysIn, language: language, languageOf: languageOf, sortText: sortText, sorted: sorted, editText: editText, edits: edits, talkText: talkText, spoken: spoken, things: things };
+  root.TutorAssistant = { setups: setups, daysIn: daysIn, language: language, languageOf: languageOf, sortText: sortText, sorted: sorted, editText: editText, edits: edits, talkText: talkText, spoken: spoken, whole: whole, bareFood: bareFood, meant: meant, guessed: guessed, things: things };
 })(typeof window !== 'undefined' ? window : globalThis);

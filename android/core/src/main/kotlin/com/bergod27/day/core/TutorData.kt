@@ -37,10 +37,12 @@ class Entry internal constructor(internal val json: JsonObject) {
 
     class Option internal constructor(internal val json: JsonObject) {
         val name: String = json.text("name").orEmpty()
-        val detail: String = "${plain(json.number("grams") ?: 0.0)} g · ${plain(json.number("kcal") ?: 0.0)} kcal"
+        val detail: String = "${plain(json.number("grams") ?: 0.0)} g · ${plain(json.number("kcal") ?: 0.0)} kcal" + if (json.obj("estimate") != null) " · a guess" else ""
     }
 
     internal fun heldFor(reason: String) = if (hold == null) Entry(json.with("hold" to json(reason))) else this
+    internal fun offering(option: Option) = Entry(json.with("options" to JsonArray(json.objects("options") + option.json), "hold" to json("“${data.text("name")}” is not in your food list. Is it one of these?")))
+    internal fun alongside(other: Entry) = Entry(json.with("data" to data.with("date" to other.data["date"], "slot" to other.data["slot"])))
     internal fun filled(number: Double) = Entry(json.with("data" to data.with(field!! to jsonNumber(number)), "need" to null))
     internal fun chosen(option: Option) = Entry(json.with("data" to JsonObject(data + option.json)))
 }
@@ -81,9 +83,9 @@ internal class TutorData(private val dashboard: Dashboard, private val now: () -
 
     /** Every food, and the saved meals: each counts as one food that weighs as much as the whole meal. */
     fun foods(): JsonElement = meals.run {
-        fun row(id: String, name: String, kcal: Double, vararg more: Pair<String, JsonElement>) = JsonObject(mapOf("id" to json(id), "name" to json(name), "kcal" to jsonNumber(kcal), *more))
-        JsonArray(Foods.all.map { row(it.id, it.name, it.per100.kcal, "builtin" to JsonPrimitive(true)) } + mine.map { row(it.id, it.name, it.per100.kcal) } +
-            saved.map { meal -> weight(meal).let { row(MEAL + meal.id, meal.name, macros(meal).kcal / it * 100, "grams" to jsonNumber(it)) } })
+        fun row(id: String, name: String, of: Macros, vararg more: Pair<String, JsonElement>) = JsonObject(mapOf("id" to json(id), "name" to json(name), "kcal" to jsonNumber(of.kcal), "protein" to jsonNumber(of.protein), "carbs" to jsonNumber(of.carbs), "fat" to jsonNumber(of.fat), *more))
+        JsonArray(Foods.all.map { row(it.id, it.name, it.per100, "builtin" to JsonPrimitive(true)) } + mine.map { row(it.id, it.name, it.per100) } +
+            saved.map { meal -> weight(meal).let { row(MEAL + meal.id, meal.name, macros(meal).times(100 / it), "grams" to jsonNumber(it)) } })
     }
     private fun weight(meal: SavedMeal) = meal.items.sumOf { it.grams }.takeIf { it != 0.0 } ?: 1.0
 
@@ -275,7 +277,7 @@ internal class TutorData(private val dashboard: Dashboard, private val now: () -
                 undo.strings("ids") + listOfNotNull(undo.text("id"), undo.text("session"), entry.data.text("id")) + entry.data.strings("foods")
             }.map(::json)),
             "food" to JsonArray(past.flatMap { day -> Slot.entries.flatMap { slot -> meals.eaten(day, slot).map {
-                row("key" to json(it.id), "name" to json(it.name), "date" to json("$day"), "slot" to json(slot.id), "grams" to jsonNumber(it.json.amount("grams")), "kcal" to jsonNumber(it.macros.kcal))
+                row("key" to json(it.id), "name" to json(it.name), "date" to json("$day"), "slot" to json(slot.id), "grams" to jsonNumber(it.json.amount("grams")), *macros(it.macros))
             } } }),
             "eaten" to JsonArray(past.map { row("date" to json("$it"), *macros(meals.eaten(it))) }),
             "goals" to row(*macros(meals.goals)), "waterGoal" to jsonNumber(meals.waterGoal.takeIf { it != 0.0 } ?: 2000.0),
@@ -301,7 +303,9 @@ internal class TutorData(private val dashboard: Dashboard, private val now: () -
         val food = d.text("food").orEmpty()
         val grams = d.amount("grams")
         val meal = saved.find { it.id == food.removePrefix(MEAL) }
-        val entries = entries(meal?.items?.map { it.copy(grams = roundTo(it.grams * (grams / weight(meal)), 1)) } ?: listOf(Ingredient(food, grams)))
+        val guess = d.obj("estimate")
+        val entries = if (guess != null) listOf(Eaten(JsonObject(mapOf("id" to json(newId(now())), "name" to json(d.text("name")), "grams" to jsonNumber(grams)) + listOf("kcal", "protein", "carbs", "fat").associateWith { jsonNumber(roundTo(guess.amount(it) * grams / 100, 1)) })))
+        else entries(meal?.items?.map { it.copy(grams = roundTo(it.grams * (grams / weight(meal)), 1)) } ?: listOf(Ingredient(food, grams)))
         val slot = Slot.entries.find { it.id == d.text("slot") } ?: Slot.SNACK
         if (entries.isNotEmpty()) dashboard.edit(MEALS) { it.eat(d.day, slot, entries) }
         JsonObject(mapOf("ids" to JsonArray(entries.map { json(it.id) })))

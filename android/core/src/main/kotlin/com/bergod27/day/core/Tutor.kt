@@ -210,8 +210,11 @@ class Tutor(private val dashboard: Dashboard, val model: TutorModel, private val
     /** True for the one that may answer. The entries are saved right after, so from here on there is no way back. */
     private fun close(work: Working) = work.open.compareAndSet(true, false) && chat.lastOrNull() === work.message
 
-    private suspend fun answer(work: Working, text: String, last: Message?) {
-        if (UNDO.matches(text)) return takeBack(work, asked(text))
+    private suspend fun answer(work: Working, typed: String, last: Message?) {
+        if (UNDO.matches(typed)) return takeBack(work, asked(typed))
+        rules.know(data.foods())
+        val bare = rules.bareFood(asked(typed))
+        val text = rules.whole(asked(typed))
 
         // Only a number, right after "What weight?": it goes in the open field.
         val open = last?.entries.orEmpty().filter { it.hold != null && it.need != null }.singleOrNull()
@@ -225,9 +228,33 @@ class Tutor(private val dashboard: Dashboard, val model: TutorModel, private val
             return sayDone(asked)
         }
 
+        // "É porco bebé", after a food that was in no list: it is that one.
+        last?.entries.orEmpty().filter { it.hold != null && it.options != null }.lastOrNull()?.let { waiting ->
+            val asked = asked(text)
+            val found = rules.meant(asked, waiting) ?: return@let
+            if (!close(work)) return
+            dashboard.chat { all -> all.map { m -> if (waiting in m.entries) m.with(m.entries - waiting) else m } }
+            reply(entries(listOf(data.apply(found))))
+            return sayDone(asked)
+        }
+
+        // Only "leitão": no model needed to log that.
+        if (bare) {
+            // After what there was for dinner yesterday, it was for dinner yesterday too.
+            val with = past().firstOrNull()?.takeIf { (it.json.number("age") ?: 99.0) < 15 }?.message?.entries?.lastOrNull { it.type == "food" }
+            val there = chat.flatMap { it.entries }.filter { it.saved && it.type == "food" }.map { listOf(it.data["name"], it.data["date"], it.data["slot"]) }
+            val call = ToolCall("log_food", mapOf("items" to listOf(mapOf("food" to typed, "quantity" to 1, "unit" to "piece"))))
+            val found = rules.plan(listOf(call), "", text, data.context(), null).entries.map { if (with == null) it else it.alongside(with) }.distinctBy { it.data }
+                .map { if (listOf(it.data["name"], it.data["date"], it.data["slot"]) in there) it.heldFor("That is logged already. Add it once more?") else it }
+            if (found.isNotEmpty()) {
+                if (!close(work)) return
+                reply(entries(found.map { if (it.hold == null) data.apply(it) else it }))
+                return sayDone(asked(text))
+            }
+        }
+
         // An answer to the tutor's question goes to the model together with what was said first.
         val full = if (last?.question != null && !text.endsWith("?")) "${last.asked}. $text" else text
-        rules.know(data.foods())
         val past = past()
         // Follow-ups are about what was filled in. What was changed or moved since is another matter.
         val next = rules.follow(full, past.map { it.json }, data.context())?.takeIf { next -> next.undo.map { (message, entry) -> past[message].message.entries[entry] }.none { it.isChange || it.isDelete || it.isCopy } }
@@ -266,9 +293,10 @@ class Tutor(private val dashboard: Dashboard, val model: TutorModel, private val
                 return
             }
         }
+        val found = plan.entries.map { if (it.hold != null && it.options != null) estimated(it) else it }
         if (!close(work)) return
         reply(
-            entries(plan.entries.map { if (it.hold == null) data.apply(it) else it }), "say" to json(if (plan.nothing) NOT_HERE else plan.say), "ask" to json(plan.ask),
+            entries(found.map { if (it.hold == null) data.apply(it) else it }), "say" to json(if (plan.nothing) NOT_HERE else plan.say), "ask" to json(plan.ask),
             "asked" to json(if (plan.ask.isEmpty()) "" else full), "looked" to plan.show, "show" to plan.show?.let { data.answer(it).json },
         )
         if (plan.entries.isNotEmpty()) sayDone(asked)
@@ -291,8 +319,17 @@ class Tutor(private val dashboard: Dashboard, val model: TutorModel, private val
     }
 
     /** The model's own words for an answer; empty when it has none that can be shown. */
-    private suspend fun words(asked: TutorRules.Asked, kind: String, done: List<String> = emptyList(), waiting: List<String> = emptyList(), note: String = ""): String =
-        rules.spoken(model.ask(rules.talk, rules.talkText(asked, kind, done, waiting, note)).wrote, done.isNotEmpty())
+    private suspend fun words(asked: TutorRules.Asked, kind: String, done: List<String> = emptyList(), waiting: List<String> = emptyList(), note: String = ""): String {
+        suspend fun say(asked: TutorRules.Asked) = rules.spoken(model.ask(rules.talk, rules.talkText(asked, kind, done, waiting, note)).wrote, done.isNotEmpty())
+        val said = say(asked)
+        // A small model likes to say the same again. Without its earlier answers in front of it, it can't.
+        val again = said.length > 30 && asked.chat.any { (who, before) -> who == "you" && before.take(30) == said.take(30) }
+        return if (again && kind == "ask") say(asked.withoutAnswers()) else said
+    }
+
+    /** A food that is in no list, with the model's estimate of it to tap. */
+    private suspend fun estimated(entry: Entry): Entry =
+        rules.guessed(model.ask(rules.guess, entry.data.text("name").orEmpty()).wrote, entry)?.let(entry::offering) ?: entry
 
     /** What is there gets moved, changed, deleted or ticked off. False when it found neither what to change nor words for that. */
     private suspend fun edit(work: Working, asked: TutorRules.Asked): Boolean {
@@ -323,6 +360,8 @@ class Tutor(private val dashboard: Dashboard, val model: TutorModel, private val
     private suspend fun sayDone(asked: TutorRules.Asked, done: List<String>? = null, kind: String = "done") {
         val answer = chat.lastOrNull() ?: return
         val (waiting, saved) = answer.entries.partition { it.hold != null }
+        // With some of it saved and some of it not, it tends to say that all is done.
+        if (waiting.isNotEmpty() && saved.isNotEmpty()) return
         val lines = done ?: saved.map(::line).map { if (answer.json.flag("changed")) it.replaceBefore(':', "Changed") else it }
         val words = words(asked, kind, lines, waiting.map { "${line(it)} (${it.hold})" }, if (lines.isEmpty() && waiting.isEmpty()) answer.said.orEmpty() else "")
         // Meanwhile a tap may have changed the entries.

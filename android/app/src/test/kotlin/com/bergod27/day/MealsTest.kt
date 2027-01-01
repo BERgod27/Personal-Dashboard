@@ -62,7 +62,7 @@ class MealsTest : AppTest("2026-12-28T11:42") {
         assertEquals(listOf("Salmão, cozinhado 150 g"), phone.eaten(Slot.DINNER))
         box.performTextInput("frango")
         tap("Adicionar a Jantar")
-        waitFor("Há 10 alimentos com \"frango\". Escolhe um da lista.")
+        waitFor("Há 12 alimentos com \"frango\". Escolhe um da lista.")
 
         tap("Remover Salmão, cozinhado")
         waitFor("Salmão, cozinhado removido")
@@ -183,7 +183,7 @@ class MealsTest : AppTest("2026-12-28T11:42") {
         field("Proteína").performTextInput("12")
         tap(screen.onNode(hasText("Adicionar alimento") and hasClickAction()))
         phone.until { Meals(meals).mine.isNotEmpty() }
-        scrollTo("Lista de alimentos (300)")
+        scrollTo("Lista de alimentos (389)")
         tap(field("Procurar alimentos"))
         field("Procurar alimentos").performTextInput("avó")
         waitFor("411")

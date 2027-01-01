@@ -59,6 +59,10 @@ class TutorTest {
         var changes = emptyList<ToolCall>()
         var words: String? = null
         var told = ""
+
+        /** What it picks for something new, when that is not on the website's list, and its guess for a food. */
+        var logs: List<ToolCall>? = null
+        var guess = ""
         override val size = 0L
         override val state = MutableStateFlow<ModelState>(ModelState.Here(ready = true))
         override fun look() {}
@@ -70,12 +74,14 @@ class TutorTest {
             // Only what the website asks its model is in there. Everything is something new, and it has no words of its own.
             if (setup.tools.none { "log_food" in it }) return when {
                 setup.tools.isNotEmpty() -> ModelAnswer(changes, "")
+                "portion=" in setup.system -> ModelAnswer(emptyList(), guess)
                 "[Dashboard]" in text -> { told = text; fails?.let { throw ModelStopped(it) }; ModelAnswer(emptyList(), words.orEmpty()) }
                 else -> ModelAnswer(emptyList(), wants)
             }
             asked += text
             fails?.let { throw ModelStopped(it) }
             if (hangs) awaitCancellation()
+            logs?.let { return ModelAnswer(it, "") }
             val answer = answers.obj(text)!!
             return ModelAnswer(answer["calls"]!!.jsonArray.map { it.jsonArray }.map { ToolCall(it[0].jsonPrimitive.content, (it.getOrNull(1) as? JsonObject).orEmpty().mapValues { (_, value) -> plain(value) }) }, answer.text("wrote").orEmpty())
         }
@@ -279,6 +285,33 @@ class TutorTest {
         assertEquals(emptyList(), day("2027-02-16"))
         assertEquals(null, answer.said)
         assertEquals(true, answer.entries.all { it.saved })
+    }
+
+    @Test
+    fun `a food that is in no list gets a guess to tap, or the name of one that is`() {
+        start("2027-02-16T20:05", docs.obj("planner")!!, EMPTY)
+        fun eaten() = Meals(dashboard.state.value.meals).let { meals -> Slot.entries.flatMap { meals.eaten(LocalDate.of(2027, 2, 16), it) } }
+        model.wants = "NEW"
+        model.guess = "kcal=200 protein=10 carbs=10 fat=13 portion=300"
+        model.logs = listOf(ToolCall("log_food", mapOf("day" to "today", "meal" to "dinner", "items" to listOf(mapOf("food" to "maranhos", "quantity" to 200, "unit" to "g")))))
+        say("comi 200 g de maranhos")
+        val waiting = dashboard.state.value.chat.last().entries.single()
+        assertEquals(emptyList(), eaten())
+        assertEquals("200 g · 400 kcal · a guess", waiting.options!!.single().detail)
+        tutor.add(waiting, waiting.options.single())
+        assertEquals(listOf("Maranhos", "200 g", 400.0, 20.0), eaten().single().let { listOf(it.name, it.grams, it.macros.kcal, it.macros.protein) })
+        tutor.toggle(dashboard.state.value.chat.last().entries.single())
+        assertEquals(0, eaten().size)
+
+        say("comi 200 g de maranhos")
+        say("é leitão")
+        assertEquals("Leitão assado", eaten().single().name)
+        // Only its name does the same, for the same meal, without the model. What is there already waits for a tap.
+        say("arroz de cabidela")
+        say("Leitao")
+        say("rojões")
+        assertEquals(listOf("Leitão assado", "Arroz de cabidela", "Rojões à minhota"), eaten().map { it.name })
+        assertEquals(1, dashboard.state.value.chat.flatMap { it.entries }.count { it.hold != null })
     }
 
     @Test
