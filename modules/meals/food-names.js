@@ -528,6 +528,7 @@
     for (var i = 0; i < w.length; i++) {
       for (var n = Math.min(5, w.length - i); n; n--) {
         if (FILLER[w[i]] || FILLER[w[i + n - 1]]) continue;
+        if (n === 1 && w[i] === 'passa') continue; // "passa o almoço para ontem" moves it: raisins are "passas"
         var hit = ix.said[w.slice(i, i + n).map(stem).join(' ')];
         if (!hit) continue;
         if (!out.some(function (o) { return o.food === hit.food; })) out.push({ food: hit.food, grams: hit.grams, text: w.slice(i, i + n).join(' ') });

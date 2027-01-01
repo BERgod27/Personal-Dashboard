@@ -44,6 +44,12 @@ test('everything he ate goes to another day, however the model and he name it', 
   assert.equal(edits('isto tudo foi ontem nao hoje', [call('move', { what: 'f1', to: 'yesterday' }), call('move', { what: 'f6', to: 'today' })]).length, 1);
 });
 
+test('"passa" moves, and only "passas" are raisins', () => {
+  const raisins = [{ id: 'passas', name: 'Uvas-passas', kcal: 299, builtin: true }];
+  assert.deepEqual(plain(names.mentioned('passa o almoço para ontem', raisins)), []);
+  assert.equal(names.mentioned('comi 20 g de passas', raisins).length, 1);
+});
+
 test('one thing is changed, moved or deleted by its name', () => {
   assert.deepEqual(edits('a massa foram 250g', call('change', { id: 'f4', amount: 250 }))[0].data, { kind: 'food', id: 'k4', title: 'Massa, cozida', date: '2026-12-31', set: { grams: 250 }, slot: 'dinner', was: { grams: 180 } });
   assert.deepEqual(edits('corta o fiambre para metade', call('change', { id: 'f2', amount: 1 }))[0].data.set, { grams: 20 });
