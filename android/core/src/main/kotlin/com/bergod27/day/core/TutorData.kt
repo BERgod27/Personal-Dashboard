@@ -22,6 +22,9 @@ class Entry internal constructor(internal val json: JsonObject) {
     val takenBack: Boolean = json.text("state") == "undone"
     val isDone: Boolean get() = type == "done"
     val isMove: Boolean get() = type == "move"
+    val isCopy: Boolean get() = type == "copy"
+    val isChange: Boolean get() = type == "change"
+    val isDelete: Boolean get() = type == "delete"
 
     /** Why it waits for a tap, in words; null when it doesn't. */
     val hold: String? = json.text("hold")
@@ -34,10 +37,12 @@ class Entry internal constructor(internal val json: JsonObject) {
 
     class Option internal constructor(internal val json: JsonObject) {
         val name: String = json.text("name").orEmpty()
-        val detail: String = "${plain(json.number("grams") ?: 0.0)} g · ${plain(json.number("kcal") ?: 0.0)} kcal"
+        val detail: String = "${plain(json.number("grams") ?: 0.0)} g · ${plain(json.number("kcal") ?: 0.0)} kcal" + if (json.obj("estimate") != null) " · a guess" else ""
     }
 
     internal fun heldFor(reason: String) = if (hold == null) Entry(json.with("hold" to json(reason))) else this
+    internal fun offering(option: Option) = Entry(json.with("options" to JsonArray(json.objects("options") + option.json), "hold" to json("“${data.text("name")}” is not in your food list. Is it one of these?")))
+    internal fun alongside(other: Entry) = Entry(json.with("data" to data.with("date" to other.data["date"], "slot" to other.data["slot"])))
     internal fun filled(number: Double) = Entry(json.with("data" to data.with(field!! to jsonNumber(number)), "need" to null))
     internal fun chosen(option: Option) = Entry(json.with("data" to JsonObject(data + option.json)))
 }
@@ -78,9 +83,9 @@ internal class TutorData(private val dashboard: Dashboard, private val now: () -
 
     /** Every food, and the saved meals: each counts as one food that weighs as much as the whole meal. */
     fun foods(): JsonElement = meals.run {
-        fun row(id: String, name: String, kcal: Double, vararg more: Pair<String, JsonElement>) = JsonObject(mapOf("id" to json(id), "name" to json(name), "kcal" to jsonNumber(kcal), *more))
-        JsonArray(Foods.all.map { row(it.id, it.name, it.per100.kcal, "builtin" to JsonPrimitive(true)) } + mine.map { row(it.id, it.name, it.per100.kcal) } +
-            saved.map { meal -> weight(meal).let { row(MEAL + meal.id, meal.name, macros(meal).kcal / it * 100, "grams" to jsonNumber(it)) } })
+        fun row(id: String, name: String, of: Macros, vararg more: Pair<String, JsonElement>) = JsonObject(mapOf("id" to json(id), "name" to json(name), "kcal" to jsonNumber(of.kcal), "protein" to jsonNumber(of.protein), "carbs" to jsonNumber(of.carbs), "fat" to jsonNumber(of.fat), *more))
+        JsonArray(Foods.all.map { row(it.id, it.name, it.per100, "builtin" to JsonPrimitive(true)) } + mine.map { row(it.id, it.name, it.per100) } +
+            saved.map { meal -> weight(meal).let { row(MEAL + meal.id, meal.name, macros(meal).times(100 / it), "grams" to jsonNumber(it)) } })
     }
     private fun weight(meal: SavedMeal) = meal.items.sumOf { it.grams }.takeIf { it != 0.0 } ?: 1.0
 
@@ -89,12 +94,13 @@ internal class TutorData(private val dashboard: Dashboard, private val now: () -
     private val JsonObject.from: LocalDate get() = parseDate(text("from")) ?: today
     private fun foodToMove(d: JsonObject): List<Pair<Slot, Eaten>> {
         if (!d.flag("food")) return emptyList()
+        val ids = (d["foods"] as? JsonArray)?.let { d.strings("foods") }
         val names = (d["names"] as? JsonArray)?.let { d.strings("names").map(::fold) }
         return Slot.entries.filter { d.text("slot") == null || it.id == d.text("slot") }.flatMap { slot -> meals.eaten(d.from, slot).map { slot to it } }
-            .filter { (_, eaten) -> names == null || fold(eaten.name) in names }
+            .filter { (_, eaten) -> (names == null || fold(eaten.name) in names) && (ids == null || eaten.id in ids) }
     }
     private fun waterToMove(d: JsonObject) = if (d.flag("water")) meals.water(d.from) else 0.0
-    private fun workoutsToMove(d: JsonObject) = if (d.flag("workouts")) planner.log().objects("sessions").filter { it.text("date") == "${d.from}" } else emptyList()
+    private fun workoutsToMove(d: JsonObject) = if (d.flag("workouts")) planner.log().objects("sessions").filter { it.text("date") == "${d.from}" && (d["sessions"] !is JsonArray || it.id in d.strings("sessions")) } else emptyList()
 
     /** What moveOf() in js/tutor-actions.js asked for, as an entry for the chat; or, when there is nothing to move, a sentence. */
     fun move(asked: JsonObject, hold: String?): Pair<Entry?, String?> {
@@ -110,7 +116,7 @@ internal class TutorData(private val dashboard: Dashboard, private val now: () -
             val what = asked.strings("names").firstOrNull() ?: asked.text("slot") ?: if (asked.flag("workouts")) "workout" else if (asked.flag("food")) "food" else "water"
             return null to "There is no $what logged ${dayName(asked.from)}, so nothing was moved."
         }
-        return Entry(JsonObject(mapOf("type" to json("move"), "data" to asked.with("title" to json(parts.joinToString(" and "))))).with("hold" to hold?.let(::json))) to null
+        return Entry(JsonObject(mapOf("type" to json(asked.text("as") ?: "move"), "data" to asked.with("title" to json(parts.joinToString(" and "))))).with("hold" to hold?.let(::json))) to null
     }
 
     private fun move(d: JsonObject): JsonObject {
@@ -150,6 +156,10 @@ internal class TutorData(private val dashboard: Dashboard, private val now: () -
         val undo = when (entry.type) {
             "food" -> logFood(d)
             "move" -> move(d)
+            "copy" -> foodToMove(d).map { (slot, it) -> (slotOf(d.text("toSlot")) ?: slot) to Eaten(it.json.with("id" to json(newId(now())))) }.let { copies ->
+                dashboard.edit(MEALS) { copies.fold(it) { doc, (slot, food) -> doc.eat(d.day, slot, listOf(food)) } }
+                JsonObject(mapOf("ids" to JsonArray(copies.map { json(it.second.id) })))
+            }
             "water" -> EMPTY.also { dashboard.edit(MEALS) { it.addWater(d.day, d.amount("ml")) } }
             "weight" -> {
                 var before = 0.0
@@ -162,6 +172,10 @@ internal class TutorData(private val dashboard: Dashboard, private val now: () -
                 addSets(d, listOf(JsonObject(mapOf("km" to km, "min" to d.amount("min")).filterValues { it != 0.0 }.mapValues { jsonNumber(it.value) })))
             }
             "done" -> EMPTY.also { dashboard.edit(PLANNER) { it.setDone(d.id, true, now()) } }
+            "change", "delete" -> there(d)?.let { was ->
+                put(d, if (entry.isDelete) null else changed(d, was))
+                JsonObject(mapOf("was" to was))
+            } ?: EMPTY
             "task", "event" -> {
                 val id = newId(now())
                 val title = d.text("title").orEmpty()
@@ -182,7 +196,7 @@ internal class TutorData(private val dashboard: Dashboard, private val now: () -
         val d = entry.data
         val undo = entry.json.obj("undo") ?: EMPTY
         when (entry.type) {
-            "food" -> undo.strings("ids").let { ids ->
+            "food", "copy" -> undo.strings("ids").let { ids ->
                 // On any day: they may have been moved since.
                 dashboard.edit(MEALS) { doc ->
                     doc.obj("log").orEmpty().keys.mapNotNull(::parseDate).fold(doc) { all, day ->
@@ -196,10 +210,88 @@ internal class TutorData(private val dashboard: Dashboard, private val now: () -
             "weight" -> dashboard.edit(MEALS) { if (abs((Meals(it).measured(d.day, Measure.WEIGHT) ?: 0.0) - d.amount("kg")) < 0.1) it.measure(d.day, Measure.WEIGHT, undo.amount("before")) else it }
             "sets", "cardio" -> dashboard.edit(PLANNER) { it.takeSets(undo) }
             "done" -> dashboard.edit(PLANNER) { it.setDone(d.id, false, now()) }
+            "change", "delete" -> undo.obj("was")?.let { put(d, it) }
             "task" -> dashboard.edit(PLANNER) { it.delete(Kind.TASK, undo.id) }
             "event" -> dashboard.edit(PLANNER) { it.delete(Kind.EVENT, undo.id) }
         }
         return Entry(entry.json.with("state" to json("undone")))
+    }
+
+    // ---------------------------------------------------------------- changing and deleting what is there
+
+    /** What an entry changes or deletes, as it is saved now; null when it is gone. Water and weight are one number a day. */
+    private fun there(d: JsonObject): JsonObject? = when (d.text("kind")) {
+        "food" -> slotOf(d.text("slot"))?.let { slot -> meals.eaten(d.day, slot).find { it.id == d.id }?.json }
+        "water" -> meals.water(d.day).takeIf { it != 0.0 }?.let { JsonObject(mapOf("ml" to jsonNumber(it))) }
+        "weight" -> meals.measured(d.day, Measure.WEIGHT)?.let { JsonObject(mapOf("kg" to jsonNumber(it))) }
+        "task" -> planner.objects(Kind.TASK.list).find { it.text("id") == d.id }
+        "event" -> planner.objects(Kind.EVENT.list).find { it.text("id") == d.id }
+        "workout" -> planner.log().objects("sessions").find { it.text("id") == d.id }
+        else -> null
+    }
+
+    private fun changed(d: JsonObject, was: JsonObject): JsonObject {
+        val set = d.obj("set") ?: EMPTY
+        val before = was.amount("grams")
+        // What was eaten carries its own numbers, so they follow the weight.
+        val part = if (d.text("kind") == "food" && before > 0) listOf("kcal", "protein", "carbs", "fat").map { it to jsonNumber(roundTo(was.amount(it) * set.amount("grams") / before, 1)) } else emptyList()
+        return was.with(*(set.toList() + part).toTypedArray())
+    }
+
+    /** Puts it there the way [now] says, where it was or where it is missing; null takes it away. */
+    private fun put(d: JsonObject, now: JsonObject?) {
+        val there = there(d)
+        when (val kind = d.text("kind")) {
+            "food" -> slotOf(d.text("slot"))?.let { slot ->
+                dashboard.edit(MEALS) { if (now == null) it.uneat(d.day, slot, d.id) else if (there == null) it.eat(d.day, slot, listOf(Eaten(now))) else it.eatInstead(d.day, slot, now) }
+            }
+            "water" -> dashboard.edit(MEALS) { it.addWater(d.day, (now?.amount("ml") ?: 0.0) - meals.water(d.day)) }
+            "weight" -> dashboard.edit(MEALS) { it.measure(d.day, Measure.WEIGHT, now?.amount("kg") ?: 0.0) }
+            "task", "event" -> (if (kind == "task") Kind.TASK else Kind.EVENT).let { list ->
+                dashboard.edit(PLANNER) { if (now == null) it.delete(list, d.id) else if (there == null) it.append(list, d.id, now) else it.change(list, d.id) { now } }
+            }
+            "workout" -> dashboard.edit(PLANNER) { if (now == null) it.deleteWorkout(d.id) else it.saveWorkout(now) }
+        }
+    }
+
+    /**
+     * What is there now, for js/tutor-assistant.js, which says what it looks like: today and yesterday, the days that were
+     * asked about, and what comes in the next week.
+     */
+    fun board(asked: List<LocalDate>, recent: List<Entry>): JsonObject {
+        val time = time
+        val today = today
+        val meals = meals
+        val state = dashboard.state.value
+        val agenda = Agenda(Planner(state.planner), meals, state.uni)
+        val past = (listOf(today, today.minusDays(1)) + asked.filter { it < today }).distinct()
+        val coming = ((0L..7L).map(today::plusDays) + asked).distinct().sorted()
+        fun row(vararg fields: Pair<String, JsonElement>) = JsonObject(mapOf(*fields))
+        fun macros(of: Macros) = arrayOf("kcal" to jsonNumber(of.kcal), "protein" to jsonNumber(of.protein), "carbs" to jsonNumber(of.carbs), "fat" to jsonNumber(of.fat))
+        val own = state.planner.objects(Kind.EVENT.list).mapNotNull { it.text("id") }.toSet()
+        val log = Workouts(planner)
+        return row(
+            "today" to json("$today"), "now" to JsonPrimitive(time.hour * 60 + time.minute),
+            "recent" to JsonArray(recent.flatMap { entry ->
+                val undo = entry.json.obj("undo") ?: EMPTY
+                undo.strings("ids") + listOfNotNull(undo.text("id"), undo.text("session"), entry.data.text("id")) + entry.data.strings("foods")
+            }.map(::json)),
+            "food" to JsonArray(past.flatMap { day -> Slot.entries.flatMap { slot -> meals.eaten(day, slot).map {
+                row("key" to json(it.id), "name" to json(it.name), "date" to json("$day"), "slot" to json(slot.id), "grams" to jsonNumber(it.json.amount("grams")), *macros(it.macros))
+            } } }),
+            "eaten" to JsonArray(past.map { row("date" to json("$it"), *macros(meals.eaten(it))) }),
+            "goals" to row(*macros(meals.goals)), "waterGoal" to jsonNumber(meals.waterGoal.takeIf { it != 0.0 } ?: 2000.0),
+            "water" to JsonArray(past.filter { it == today || meals.water(it) != 0.0 }.map { row("date" to json("$it"), "ml" to jsonNumber(meals.water(it))) }),
+            "weight" to JsonArray(meals.weighIns().takeLast(2).asReversed().map { row("date" to json("${it.day}"), "kg" to jsonNumber(it.kg)) }),
+            "tasks" to JsonArray(openTasks().map { row("key" to json(it.id), "title" to json(it.title), "due" to json(it.due?.toString())) }),
+            // A class every week is there once with a key: it is one thing to change. Workouts have their own list.
+            "events" to JsonArray(mutableSetOf<String>().let { seen -> coming.flatMap { day -> agenda.events(day).filter { it.source != "workout" }.map { e ->
+                row("key" to json(e.id.takeIf { it in own && seen.add(it) }), "title" to json(e.title), "date" to json("$day"), "start" to json(e.start), "end" to json(e.end), "weekly" to JsonPrimitive(e.weekly))
+            } } }),
+            "workouts" to JsonArray(planner.log().objects("sessions").filter { parseDate(it.text("date")) != null }.sortedByDescending { it.text("date") }.let { all -> (all.take(4) + all.filter { parseDate(it.text("date")) in asked }).distinct() }.map { s ->
+                row("key" to json(s.id), "date" to json(s.text("date")), "title" to json(s.text("title").orEmpty()), "sets" to json(s.objects("exercises").joinToString { "${it.text("name")} ${sets(it.objects("sets"), log.unit)}" }))
+            }),
+        )
     }
 
     private val JsonObject.day: LocalDate get() = parseDate(text("date")) ?: today
@@ -211,7 +303,9 @@ internal class TutorData(private val dashboard: Dashboard, private val now: () -
         val food = d.text("food").orEmpty()
         val grams = d.amount("grams")
         val meal = saved.find { it.id == food.removePrefix(MEAL) }
-        val entries = entries(meal?.items?.map { it.copy(grams = roundTo(it.grams * (grams / weight(meal)), 1)) } ?: listOf(Ingredient(food, grams)))
+        val guess = d.obj("estimate")
+        val entries = if (guess != null) listOf(Eaten(JsonObject(mapOf("id" to json(newId(now())), "name" to json(d.text("name")), "grams" to jsonNumber(grams)) + listOf("kcal", "protein", "carbs", "fat").associateWith { jsonNumber(roundTo(guess.amount(it) * grams / 100, 1)) })))
+        else entries(meal?.items?.map { it.copy(grams = roundTo(it.grams * (grams / weight(meal)), 1)) } ?: listOf(Ingredient(food, grams)))
         val slot = Slot.entries.find { it.id == d.text("slot") } ?: Slot.SNACK
         if (entries.isNotEmpty()) dashboard.edit(MEALS) { it.eat(d.day, slot, entries) }
         JsonObject(mapOf("ids" to JsonArray(entries.map { json(it.id) })))
@@ -270,7 +364,19 @@ internal class TutorData(private val dashboard: Dashboard, private val now: () -
             "cardio" -> Line(exercise, cardio(d.amount("km"), d.amount("min"), "km").ifEmpty { "Workout" } + on)
             "task" -> Line(title, "Task · " + (parseDate(d.text("due"))?.let { "due ${dayName(it)}" } ?: "no date"))
             "done" -> Line(title, "Ticked off")
-            "move" -> {
+            "delete" -> Line(title, listOfNotNull("From", d.text("slot")?.let(::slotName)?.lowercase(), parseDate(d.text("date"))?.takeIf { d.text("kind") != "task" }?.let(::dayName)).takeIf { it.size > 1 }?.joinToString(" ") ?: "")
+            "change" -> {
+                val set = d.obj("set") ?: EMPTY
+                val was = d.obj("was") ?: EMPTY
+                fun part(of: JsonObject) = listOfNotNull(
+                    of.number("grams")?.let { "${short(it)} g" }, of.number("ml")?.let { "${plain(it)} ml" }, of.number("kg")?.let { "${short(it)} kg" },
+                    (of.text("due") ?: of.text("date"))?.let(::parseDate)?.let(::dayName), of.text("start")?.let { it + (of.text("end")?.let { end -> "–$end" } ?: "") } ?: of.text("end")?.let { "until $it" },
+                ).joinToString(" ")
+                val (from, to) = part(was) to part(set)
+                val parts = listOfNotNull(if (set.text("title") == null) null else "Was “$title”", if (to.isEmpty()) null else if (from.isEmpty()) "To $to" else "From $from to $to")
+                Line(set.text("title") ?: title, parts.joinToString(" · "))
+            }
+            "move", "copy" -> {
                 val same = d.from == d.day
                 val here = d.text("slot")?.let(::slotName)
                 val to = listOfNotNull(d.text("toSlot")?.let(::slotName), if (same) null else dayName(d.day)).joinToString(" ")

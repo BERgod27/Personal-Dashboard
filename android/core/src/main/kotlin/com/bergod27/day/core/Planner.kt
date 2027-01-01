@@ -187,11 +187,11 @@ private fun newTask(now: Instant): Map<String, JsonElement> =
 
 private fun JsonObject.list(kind: Kind): List<JsonElement> = (get(kind.list) as? JsonArray).orEmpty()
 
-private fun JsonObject.append(kind: Kind, id: String, fields: Map<String, JsonElement>): JsonObject =
+internal fun JsonObject.append(kind: Kind, id: String, fields: Map<String, JsonElement>): JsonObject =
     with(kind.list to JsonArray(list(kind) + JsonObject(mapOf("id" to json(id)) + fields)))
 
 private fun JsonObject.filter(kind: Kind, keep: (JsonObject) -> Boolean): JsonObject =
     with(kind.list to JsonArray(list(kind).filter { it !is JsonObject || keep(it) }))
 
-private fun JsonObject.change(kind: Kind, id: String, change: (JsonObject) -> JsonObject): JsonObject =
+internal fun JsonObject.change(kind: Kind, id: String, change: (JsonObject) -> JsonObject): JsonObject =
     with(kind.list to JsonArray(list(kind).map { if (it is JsonObject && it.text("id") == id) change(it) else it }))

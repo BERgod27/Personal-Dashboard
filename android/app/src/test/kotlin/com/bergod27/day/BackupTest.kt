@@ -46,7 +46,7 @@ class BackupTest : AppTest("2026-12-31T20:10") {
         named("Done: Comprar passas").assertDoesNotExist()
         phone.until { !unsent }
         laptop.start()
-        laptop.until { planner == blankPlanner() }
+        laptop.until { planner == blankPlanner() && "${this.meals}" != "{}" } // a device that has just started is blank too
         assertEquals("the meals stay", meals, laptop.state.value.meals)
 
         openBackup()

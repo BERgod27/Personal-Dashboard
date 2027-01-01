@@ -164,6 +164,9 @@ private fun JsonObject.append(slot: Slot, items: List<JsonObject>) = with(slot.i
 internal fun JsonObject.without(list: String, id: String) = with(list to JsonArray(objects(list).filter { it.text("id") != id }))
 
 internal fun JsonObject.eat(day: LocalDate, slot: Slot, entries: List<Eaten>): JsonObject = on("log", day) { it.append(slot, entries.map(Eaten::json)) }
+/** With another [Eaten] in its place, which has the same id. */
+internal fun JsonObject.eatInstead(day: LocalDate, slot: Slot, now: JsonObject): JsonObject =
+    on("log", day) { it.with(slot.id to JsonArray(it.objects(slot.id).map { old -> if (old.text("id") == now.text("id")) now else old })) }
 internal fun JsonObject.uneat(day: LocalDate, slot: Slot, id: String): JsonObject = on("log", day) { it.without(slot.id, id) }
 
 fun JsonObject.addWater(day: LocalDate, ml: Double): JsonObject {

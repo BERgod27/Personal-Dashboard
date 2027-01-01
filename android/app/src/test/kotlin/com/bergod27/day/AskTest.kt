@@ -82,6 +82,12 @@ class AskTest : AppTest("2026-12-30T20:57") {
         screen.onNode(hasText("Refeições") and isSelectable()).assertIsSelected()
         scrollTo("Francesinha")
 
+        ask()
+        model.says("Comeste 1910 kcal hoje.", about = "quantas calorias comi")
+        say("quantas calorias comi")
+        waitFor("Comeste 1910 kcal hoje.")
+        goBack()
+
         phone.until { !unsent }
         val laptop = device("laptop")
         runBlocking { laptop.signIn(RealServer.USER, RealServer.PASSWORD) }
@@ -116,7 +122,7 @@ class AskTest : AppTest("2026-12-30T20:57") {
         ask()
         waitFor("Water")
         named("New chat").performClick()
-        waitFor("Say it, and it gets filled in")
+        waitFor("Tell me, or ask me")
         assertEquals("what it filled in stays", 500.0, Meals(phone.state.value.meals).water(today), 0.0)
 
         button("Remove it").performClick()

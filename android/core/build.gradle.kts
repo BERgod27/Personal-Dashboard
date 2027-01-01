@@ -32,7 +32,7 @@ tasks.processResources {
     from("../../modules/workouts") { include("exercises.js", "exercise-howto.js", "exercise-names.js") }
     from("../../modules/meals") { include("food-names.js") }
     from("../../modules/news") { include("world.json") }
-    from("../../js") { include("tutor-actions.js") }
+    from("../../js") { include("tutor-actions.js", "tutor-assistant.js") }
 }
 
 tasks.test {

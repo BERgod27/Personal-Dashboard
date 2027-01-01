@@ -11,7 +11,7 @@ A native app in Kotlin and Jetpack Compose. It uses the same account, server and
 - **Workouts:** logging sets with a rest timer that vibrates, routines and templates, history, progress, and the CSV and backup files.
 - **Refeições:** the day, the week's plan with its shopping list, foods and saved meals, body and goals.
 - **News:** top stories, topics, sources, search and the globe. An article opens in the browser.
-- **Ask tutor:** say what you did, ate or have to do, in English or Portuguese, and it is filled in, with an Undo. It remembers the conversation, so “no, it was 300 g” works, and it moves what is logged: “muda a comida de hoje para ontem”. It runs on the phone, after [one download](#ask-tutor).
+- **Ask tutor:** an assistant that knows what is in the app. Say what you did, ate or have to do and it is filled in; tell it to move, copy, change or delete what is there (“passa a comida de hoje para ontem”); or ask it something (“what can I still eat today?”). It answers in its own words, in English or Portuguese, remembers the conversation, and everything it does has an Undo. It runs on the phone, after [one download](#ask-tutor).
 - **Data and backup:** in the account menu. Copy or save everything, put a backup back, or start over.
 
 - **Works offline.** Everything is saved on the phone first and sent when the server answers, even if the app is closed by then. If another device changed the same data meanwhile, the two versions are merged item by item. The last timetable and news stay readable.
@@ -30,7 +30,9 @@ The exercise library, the globe's map and the tutor's checks are the website's o
 
 ## Ask tutor
 
-A small language model, [Gemma 4 E2B](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm), reads each message on the phone and only picks an action. Then the website's own checks (`js/tutor-actions.js`, run by `TutorRules.kt`) take days and amounts from the words that were typed, and what is doubtful waits for a tap. So the same message does the same on both, and a fix there is a fix here at the next build.
+A small language model, [Gemma 4 E2B](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm), works on the phone. It does one thing well at a time, so a message takes up to three short steps (`js/tutor-assistant.js`): what does it want, then the actions, then the answer, with the data of the day in front of it.
+
+What it picks is checked before it is saved. Days and amounts come from the words that were typed, a thing that isn't in the app can't be changed, and what is doubtful waits for a tap. New entries go through the website's own checks (`js/tutor-actions.js`), so they do the same on both. What it says is never taken for something that was done, and a sentence that claims so is left out. It is a small model all the same: it can get an answer about the day wrong, and knows less than a big one. A food that is in no list gets its estimate, marked as a guess, to tap. On the website, Ask tutor still only fills in and looks up.
 
 - **The model is one download of 2.5 GB,** by Android's download manager: over Wi-Fi unless told otherwise, and it goes on with the app closed. `LocalModel.kt` pins the file by commit, size and SHA-256, and anything else that arrives is thrown away. It needs about 3.7 GB free. “Remove it” in an empty chat deletes it.
 - **It runs on the graphics chip,** in Google's [LiteRT-LM](https://github.com/google-ai-edge/LiteRT-LM) (`Gemma.kt`). The first time it has to get one message right there. If it can't, or the phone's driver takes the app down, the processor does the work from then on. An empty chat says which one it was, and how long the last answer took.
@@ -58,7 +60,7 @@ A debug build talks to a server on your own computer (`http://10.0.2.2:8080`, wh
 - They start the real server from `server/`, so run `npm install` there first (Node 22.13+). Without it those tests are skipped.
 - The app's tests use every page by touch, against that server, and check the result on a second device. They need no phone, and leave pictures of the screens in `app/build/screens/`.
 - After a change to the website's quick add, schedule, uni, workouts, meals, news, tutor or backup code, run `node android/tools/web-fixtures.mjs` from the repo root and then the tests. They fail where the app now differs.
-- No test runs the language model. What it picked for each message is kept in `tools/fixtures/tutor-answers.json`; after a change to its instructions in `js/tutor-actions.js`, those answers have to be made again.
+- No test runs the language model. What it picked for each new entry is kept in `tools/fixtures/tutor-answers.json`; after a change to its instructions in `js/tutor-actions.js`, those answers have to be made again. After a change to the ones in `js/tutor-assistant.js`, talk to the real model.
 
 ## Release
 
